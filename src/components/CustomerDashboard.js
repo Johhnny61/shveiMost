@@ -536,7 +536,7 @@ const Messages = ({ orders, loading, onOpenChat }) => {
  * Компонент раздела Профиль для заказчика
  * Отображает информацию пользователя и настройки
  */
-const ProfileSection = () => {
+const ProfileSection = ({ profileSection, setProfileSection }) => {
   const { currentUser, logout } = useAuth();
 
   return (

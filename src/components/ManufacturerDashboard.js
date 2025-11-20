@@ -363,10 +363,18 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
 
   /**
    * Открывает модальное окно отклика на заказ
+   * Проверяет есть ли уже отклик от текущего производителя
    */
   const handleResponseClick = (order) => {
     setSelectedOrder(order);
     setShowResponseModal(true);
+  };
+
+  /**
+   * Получить существующий отклик производителя на заказ
+   */
+  const getExistingResponse = (order) => {
+    return order.responses?.find(r => r.manufacturerId === currentUser?.uid);
   };
 
   return (
@@ -427,12 +435,21 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
             </div>
             
             <div className="flex flex-col space-y-2 ml-6">
-              <button 
-                onClick={() => handleResponseClick(order)}
-                className="btn-primary text-sm whitespace-nowrap"
-              >
-                📝 Откликнуться
-              </button>
+              {(() => {
+                const existingResponse = getExistingResponse(order);
+                return (
+                  <button 
+                    onClick={() => handleResponseClick(order)}
+                    className={`${
+                      existingResponse
+                        ? 'bg-yellow-600 hover:bg-yellow-700'
+                        : 'btn-primary'
+                    } text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm whitespace-nowrap`}
+                  >
+                    {existingResponse ? '✏️ Редактировать' : '📝 Откликнуться'}
+                  </button>
+                );
+              })()}
               <button className="btn-secondary text-sm whitespace-nowrap">
                 👁️ Подробнее
               </button>
@@ -446,6 +463,7 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
         <ResponseModal
           order={selectedOrder}
           currentUser={currentUser}
+          existingResponse={getExistingResponse(selectedOrder)}
           onClose={() => setShowResponseModal(false)}
           onSuccess={() => {
             setShowResponseModal(false);
@@ -948,11 +966,13 @@ const Messages = ({ orders, loading, onOpenChat }) => {
 /**
  * Компонент модального окна для отправки отклика на заказ
  */
-const ResponseModal = ({ order, currentUser, onClose, onSuccess }) => {
+const ResponseModal = ({ order, currentUser, existingResponse, onClose, onSuccess }) => {
+  const isEditing = !!existingResponse;
+  
   const [formData, setFormData] = useState({
-    proposedPrice: order.budget || '',
-    proposedDeadline: order.deadline || '',
-    message: ''
+    proposedPrice: existingResponse?.proposedPrice || order.budget || '',
+    proposedDeadline: existingResponse?.proposedDeadline || order.deadline || '',
+    message: existingResponse?.comments || ''
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -969,13 +989,43 @@ const ResponseModal = ({ order, currentUser, onClose, onSuccess }) => {
     try {
       setLoading(true);
 
-      await submitOrderResponse(order.id, currentUser.uid, {
-        manufacturerName: currentUser.displayName || currentUser.email,
-        company: currentUser.company || currentUser.displayName || currentUser.email,
-        proposedPrice: formData.proposedPrice,
-        proposedDeadline: formData.proposedDeadline,
-        message: formData.message
-      });
+      if (isEditing) {
+        // Редактируем существующий отклик
+        // Получаем текущий список откликов и заменяем наш отклик
+        const { doc, getDoc, updateDoc } = await import('firebase/firestore');
+        const { db } = await import('../firebase');
+        
+        const orderRef = doc(db, 'orders', order.id);
+        const orderDoc = await getDoc(orderRef);
+        
+        if (orderDoc.exists()) {
+          const currentResponses = orderDoc.data().responses || [];
+          const updatedResponses = currentResponses.map(r => {
+            if (r.manufacturerId === currentUser.uid) {
+              // Обновляем наш отклик, сохраняя оригинальный submittedAt
+              return {
+                ...r,
+                proposedPrice: formData.proposedPrice,
+                proposedDeadline: formData.proposedDeadline,
+                comments: formData.message,
+                updatedAt: new Date().toLocaleDateString('ru-RU')
+              };
+            }
+            return r;
+          });
+          
+          await updateDoc(orderRef, { responses: updatedResponses });
+        }
+      } else {
+        // Добавляем новый отклик
+        await submitOrderResponse(order.id, currentUser.uid, {
+          manufacturerName: currentUser.displayName || currentUser.email,
+          company: currentUser.company || currentUser.displayName || currentUser.email,
+          proposedPrice: formData.proposedPrice,
+          proposedDeadline: formData.proposedDeadline,
+          message: formData.message
+        });
+      }
 
       onSuccess();
 
@@ -993,7 +1043,7 @@ const ResponseModal = ({ order, currentUser, onClose, onSuccess }) => {
         <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4">
           <div className="flex justify-between items-center">
             <h3 className="text-xl font-semibold text-gray-900">
-              Отклик на заказ
+              {isEditing ? '✏️ Редактировать отклик' : '📝 Отклик на заказ'}
             </h3>
             <button
               onClick={onClose}
@@ -1080,10 +1130,10 @@ const ResponseModal = ({ order, currentUser, onClose, onSuccess }) => {
               </button>
               <button
                 type="submit"
-                className="btn-primary flex-1"
+                className={`${isEditing ? 'bg-yellow-600 hover:bg-yellow-700' : 'btn-primary'} text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1`}
                 disabled={loading}
               >
-                {loading ? 'Отправка...' : '📝 Отправить отклик'}
+                {loading ? 'Сохранение...' : (isEditing ? '✏️ Обновить отклик' : '📝 Отправить отклик')}
               </button>
             </div>
           </form>
