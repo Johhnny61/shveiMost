@@ -1,235 +1,33 @@
 # ШвейМост (ShveiMost) - B2B Платформа для Швейных Заказов
 
-## Обзор проекта
+## Overview
+**ШвейМост** is a B2B platform connecting sellers (especially Wildberries suppliers) with verified sewing factories in Kyrgyzstan. It manages the entire order lifecycle, from creation to fulfillment, incorporating an integrated chat system, verification process, and payment handling. The platform aims to streamline operations for businesses in the garment industry, offering efficient order management and reliable factory partnerships.
 
-**ШвейМост** - это современная B2B платформа, которая связывает продавцов (особенно поставщиков Wildberries) с проверенными швейными фабриками в Кыргызстане. Платформа обеспечивает полный цикл управления заказами, от создания до выполнения, с интегрированной системой чата, верификации и оплаты.
+## User Preferences
+I prefer simple language.
+I want iterative development.
+Ask before making major changes.
+Do not make changes to the folder `Z`.
+Do not make changes to the file `Y`.
 
-### Технологический стек
-- **Frontend**: React 18 с React Router
-- **Backend**: Firebase (Authentication, Firestore, Storage)
-- **Стилизация**: Tailwind CSS
-- **Оплата**: Интеграция с M-Bank и Bakai Bank через QR коды
+## System Architecture
 
-### Текущее состояние
-✅ Все функции реализованы и протестированы
-✅ Сервер запущен на порту 5000
-✅ Firebase настроен и работает
-✅ Нет LSP ошибок
-✅ Приложение готово к тестированию
+### UI/UX Decisions
+The platform features an adaptive design for all devices, utilizing a Telegram-style chat for familiar user experience. It includes loading indicators for asynchronous operations, informative error messages, and modal windows for critical actions. The styling is implemented using Tailwind CSS.
 
----
+### Technical Implementations
+The frontend is built with React 18 and React Router. Firebase (Authentication, Firestore, Storage) serves as the backend. The system supports four user roles: Administrator, Customer, Manufacturer, and Tester. Key features include:
 
-## Основные функции
+-   **Order Management**: Detailed order creation with image uploads (up to 5 per order), categorization, deadline and budget setting, status tracking, and manufacturer response system.
+-   **Chat System**: Real-time messaging with text, image, and file support, read indicators, and new message notifications, integrated as a "Messages" tab within user dashboards.
+-   **Manufacturer Verification**: Manufacturers upload identification documents, production photos (min. 3), and a work portfolio (up to 15 images) for administrator moderation, resulting in verification badges.
+-   **Subscription & Payments**: Monthly and quarterly subscription plans are supported through a manual payment process involving QR code generation for M-Bank and universal links for Bakai Bank. Users upload payment receipts for administrator approval.
+-   **Admin Panel**: Provides comprehensive control over user management, verification moderation, subscription management, order viewing, and platform statistics.
 
-### 1. Система ролей
-Платформа поддерживает 4 типа ролей:
-- **Администратор** - полный контроль над платформой
-- **Заказчик** - создание и управление заказами
-- **Производитель** - просмотр заказов и подача откликов
-- **Тестер** - специальная роль с неограниченным доступом для демонстрации
+### System Design Choices
+The project directory is structured for modularity, separating components, contexts, services, and utilities. Firebase collections are used for `users`, `orders`, `messages`, `verifications`, and `subscriptions`. Security is managed via Firebase Authentication and Firestore Security Rules. Client-side form validation is implemented, and all asynchronous operations include loading indicators. Queries to Firestore are simplified, with sorting and filtering primarily handled client-side to minimize compound index requirements.
 
-### 2. Управление заказами
-- Создание заказов с подробным описанием
-- Загрузка изображений (до 5 на заказ)
-- Категоризация по типам одежды
-- Установка дедлайнов и бюджета
-- Отслеживание статусов заказов
-- Система откликов от производителей
-
-### 3. Чат система (в стиле Telegram)
-- Real-time обмен сообщениями
-- Отправка текста, изображений и файлов
-- Индикаторы прочитанных сообщений
-- Уведомления о новых сообщениях
-- Модальное окно чата с адаптивным дизайном
-
-### 4. Верификация производителей
-- Загрузка документов (ИНН, регистрация)
-- Фотографии производства (минимум 3)
-- Портфолио работ (до 15 изображений)
-- Модерация администратором
-- Значки верификации на профилях
-
-### 5. Подписки и платежи
-- Месячные и квартальные тарифы
-- **Ручной процесс оплаты** с генерацией QR кодов и ссылок
-- Генерация платежных ссылок для M-Bank и Bakai Bank
-- Deep links для открытия банковских приложений
-- Загрузка чеков для подтверждения оплаты
-- Модерация платежей администратором
-- Шаблоны SMS для отправки клиентам
-
-**Примечание**: Платежи НЕ интегрированы с API банков. Это ручной процесс: пользователь получает QR код или ссылку, оплачивает в приложении банка, загружает чек, и администратор вручную подтверждает оплату.
-
-### 6. Панель администратора
-- Управление пользователями
-- Модерация верификаций
-- Управление подписками
-- Просмотр всех заказов
-- Статистика платформы
-
----
-
-## Тестовые учетные записи
-
-Для тестирования платформы используйте кнопку **🔧 Настройка** на странице входа для создания тестовых пользователей:
-
-### Администратор
-- **Email**: admin@shveimost.kg
-- **Пароль**: Admin123!
-- **Возможности**: Полный доступ ко всем функциям
-
-### Заказчик
-- **Email**: customer@test.kg
-- **Пароль**: Test123!
-- **Возможности**: Создание заказов, общение с производителями
-
-### Производитель
-- **Email**: manufacturer@test.kg
-- **Пароль**: Test123!
-- **Роль**: tester_manufacturer (полный доступ без подписки)
-- **Возможности**: Просмотр заказов, подача откликов, верификация
-
----
-
-## Архитектура проекта
-
-### Структура директорий
-```
-src/
-├── components/          # React компоненты
-│   ├── AdminDashboard.js       # Панель администратора
-│   ├── CustomerDashboard.js    # Панель заказчика
-│   ├── ManufacturerDashboard.js # Панель производителя
-│   ├── ChatComponent.js        # Компонент чата
-│   ├── ChatModal.js            # Модальное окно чата
-│   ├── CreateOrderForm.js      # Форма создания заказа
-│   ├── VerificationForm.js     # Форма верификации
-│   ├── SubscriptionPayment.js  # Оплата подписки
-│   └── InitSetup.js            # Утилита создания тестовых пользователей
-├── contexts/           # React контексты
-│   └── AuthContext.js          # Контекст аутентификации
-├── services/           # Сервисы для работы с Firebase
-│   ├── orderService.js         # Управление заказами
-│   ├── chatService.js          # Чат функционал
-│   ├── userService.js          # Управление пользователями
-│   └── subscriptionService.js  # Управление подписками
-├── utils/              # Утилиты
-│   ├── initAdmin.js            # Создание тестовых пользователей
-│   ├── paymentUtils.js         # Утилиты оплаты
-│   └── qrCodeGenerator.js      # Генерация QR кодов
-├── firebase.js         # Конфигурация Firebase
-└── App.js              # Главный компонент приложения
-```
-
-### Firebase коллекции
-- **users** - Данные пользователей
-- **orders** - Заказы
-- **messages** - Сообщения чатов
-- **verifications** - Заявки на верификацию
-- **subscriptions** - Заявки на подписку
-
----
-
-## Инструкции по использованию
-
-### Первый запуск
-1. Откройте приложение в браузере
-2. Нажмите кнопку **🔧 Настройка** в правом нижнем углу
-3. Выберите **🚀 Создать всех тестовых пользователей**
-4. Дождитесь подтверждения создания
-5. Войдите с одной из тестовых учетных записей
-
-### Сценарий тестирования
-
-#### Как Заказчик:
-1. Войдите как `customer@test.kg`
-2. Нажмите **➕ Создать новый заказ**
-3. Заполните форму с деталями заказа
-4. Загрузите изображения (опционально)
-5. Отправьте заказ
-6. Дождитесь откликов от производителей
-7. Выберите производителя
-8. Общайтесь через чат
-
-#### Как Производитель:
-1. Войдите как `manufacturer@test.kg`
-2. Просмотрите доступные заказы
-3. Подайте отклик на заказ
-4. Если выбраны - общайтесь с заказчиком
-5. Подайте заявку на верификацию
-6. Оформите подписку (опционально)
-
-#### Как Администратор:
-1. Войдите как `admin@shveimost.kg`
-2. Просмотрите все заказы и пользователей
-3. Одобрите заявки на верификацию
-4. Одобрите заявки на подписку
-5. Управляйте платформой
-
----
-
-## Особенности реализации
-
-### Безопасность
-- Firebase Authentication для безопасного входа
-- Правила безопасности Firestore (требуют настройки)
-- Валидация всех форм на клиенте
-- Проверка прав доступа перед действиями
-
-### UX/UI
-- Адаптивный дизайн для всех устройств
-- Telegram-стиль чата для знакомого UX
-- Индикаторы загрузки для всех асинхронных операций
-- Информативные сообщения об ошибках
-- Модальные окна для важных действий
-
-### Интеграция платежей
-- Генерация QR кодов для M-Bank
-- Универсальная ссылка для Bakai Bank
-- Deep links для открытия банковских приложений
-- Копирование ссылок в буфер обмена
-- SMS шаблоны для отправки клиентам
-
----
-
-## Известные ограничения
-
-### Требуется настройка в продакшене:
-1. **Firebase Security Rules** - загрузить `firestore.rules` в Firebase Console
-2. **InitSetup компонент** - удалить перед релизом (находится в `src/components/InitSetup.js`)
-3. **Тестовые пользователи** - заменить реальными данными
-4. **SMS сервис** - интегрировать реальный SMS провайдер (например, Twilio, Vonage)
-5. **Email уведомления** - настроить SMTP или сервис (SendGrid, Mailgun)
-6. **Автоматизация платежей** - интегрировать API банков для автоматической проверки платежей
-
-### Рекомендации:
-- Настроить Firebase Cloud Functions для серверной логики
-- Добавить индексы Firestore для оптимизации запросов
-- Настроить мониторинг и аналитику
-- Добавить систему резервного копирования
-- Внедрить rate limiting для API
-
----
-
-## Последние изменения
-
-### 20 ноября 2025
-- ✅ Импортирован проект из GitHub
-- ✅ Настроен Replit environment
-- ✅ Установлены все зависимости
-- ✅ Настроены Firebase переменные окружения
-- ✅ Проверен весь код на LSP ошибки
-- ✅ Исправлена инициализация Firebase Analytics (условная загрузка)
-- ✅ Создан файл Firestore Security Rules (`firestore.rules`)
-- ✅ Обновлены правила безопасности для защиты данных пользователей
-- ✅ Добавлена поддержка тестовых ролей в правилах безопасности
-- ✅ Создана полная документация проекта
-
----
-
-## Поддержка
-
-Для вопросов или проблем обращайтесь к разработчику проекта.
-
-**Статус**: ✅ Готово к тестированию и демонстрации
+## External Dependencies
+-   **Firebase**: Authentication, Firestore, Storage
+-   **M-Bank**: Payment integration via QR codes
+-   **Bakai Bank**: Payment integration via universal links
