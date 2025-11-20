@@ -1,0 +1,86 @@
+Allow attribute will take precedence over 'allowpaymentrequest'.Пояснение к предупреждению
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13Пояснение к ошибке
+injected.js:37 ⚠️ React Router Future Flag Warning: React Router will begin wrapping state updates in `React.startTransition` in v7. You can use the `v7_startTransition` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_starttransition.
+(анонимная) @ injected.js:37Пояснение к предупреждению
+injected.js:37 ⚠️ React Router Future Flag Warning: Relative route resolution within Splat routes is changing in v7. You can use the `v7_relativeSplatPath` future flag to opt-in early. For more information, see https://reactrouter.com/v6/upgrading/future#v7_relativesplatpath.
+(анонимная) @ injected.js:37Пояснение к предупреждению
+injected.js:37 [2025-11-20T18:35:09.913Z]  @firebase/firestore: Firestore (12.6.0): Uncaught Error in snapshot listener: FirebaseError: [code=failed-precondition]: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckpwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL21lc3NhZ2VzL2luZGV4ZXMvXxABGgoKBmlzUmVhZBABGg0KCXRpbWVzdGFtcBACGgwKCF9fbmFtZV9fEAI
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 ❌ Ошибка получения заказов: FirebaseError: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckhwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL29yZGVycy9pbmRleGVzL18QARoKCgZzdGF0dXMQARoNCgljcmVhdGVkQXQQAhoMCghfX25hbWVfXxAC
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 Ошибка загрузки заказов: Error: Не удалось загрузить заказы
+    at getAvailableOrders (orderService.js:121:1)
+    at async loadAvailableOrders (ManufacturerDashboard.js:57:1)
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 ❌ Ошибка получения заказов: FirebaseError: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckhwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL29yZGVycy9pbmRleGVzL18QARoKCgZzdGF0dXMQARoNCgljcmVhdGVkQXQQAhoMCghfX25hbWVfXxAC
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 Ошибка загрузки заказов: Error: Не удалось загрузить заказы
+    at getAvailableOrders (orderService.js:121:1)
+    at async loadAvailableOrders (ManufacturerDashboard.js:57:1)
+(анонимная) @ injected.js:37Пояснение к ошибке
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13Пояснение к ошибке
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13Пояснение к ошибке
+injected.js:37 ❌ Ошибка получения заказов: FirebaseError: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckhwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL29yZGVycy9pbmRleGVzL18QARoKCgZzdGF0dXMQARoNCgljcmVhdGVkQXQQAhoMCghfX25hbWVfXxAC
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 Ошибка загрузки заказов: Error: Не удалось загрузить заказы
+    at getAvailableOrders (orderService.js:121:1)
+    at async loadAvailableOrders (ManufacturerDashboard.js:57:1)
+(анонимная) @ injected.js:37Пояснение к ошибке
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13Пояснение к ошибке
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13Пояснение к ошибке
+injected.js:37 ❌ Ошибка получения заказов: FirebaseError: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckhwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL29yZGVycy9pbmRleGVzL18QARoKCgZzdGF0dXMQARoNCgljcmVhdGVkQXQQAhoMCghfX25hbWVfXxAC
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 Ошибка загрузки заказов: Error: Не удалось загрузить заказы
+    at getAvailableOrders (orderService.js:121:1)
+    at async loadAvailableOrders (ManufacturerDashboard.js:57:1)
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 ❌ Ошибка получения заказов: FirebaseError: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckhwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL29yZGVycy9pbmRleGVzL18QARoKCgZzdGF0dXMQARoNCgljcmVhdGVkQXQQAhoMCghfX25hbWVfXxAC
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 Ошибка загрузки заказов: Error: Не удалось загрузить заказы
+    at getAvailableOrders (orderService.js:121:1)
+    at async loadAvailableOrders (ManufacturerDashboard.js:57:1)
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 [2025-11-20T18:35:33.435Z]  @firebase/firestore: Firestore (12.6.0): Uncaught Error in snapshot listener: FirebaseError: [code=failed-precondition]: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckpwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL21lc3NhZ2VzL2luZGV4ZXMvXxABGgoKBmlzUmVhZBABGg0KCXRpbWVzdGFtcBACGgwKCF9fbmFtZV9fEAI
+(анонимная) @ injected.js:37Пояснение к ошибке
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13Пояснение к ошибке
+injected.js:37 [2025-11-20T18:35:46.321Z]  @firebase/firestore: Firestore (12.6.0): Uncaught Error in snapshot listener: FirebaseError: [code=failed-precondition]: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckpwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL21lc3NhZ2VzL2luZGV4ZXMvXxABGgoKBmlzUmVhZBABGg0KCXRpbWVzdGFtcBACGgwKCF9fbmFtZV9fEAI
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 ❌ Ошибка получения заказов: FirebaseError: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckhwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL29yZGVycy9pbmRleGVzL18QARoKCgZzdGF0dXMQARoNCgljcmVhdGVkQXQQAhoMCghfX25hbWVfXxAC
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 Ошибка загрузки заказов: Error: Не удалось загрузить заказы
+    at getAvailableOrders (orderService.js:121:1)
+    at async loadAvailableOrders (ManufacturerDashboard.js:57:1)
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 ❌ Ошибка получения заказов: FirebaseError: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckhwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL29yZGVycy9pbmRleGVzL18QARoKCgZzdGF0dXMQARoNCgljcmVhdGVkQXQQAhoMCghfX25hbWVfXxAC
+(анонимная) @ injected.js:37Пояснение к ошибке
+injected.js:37 Ошибка загрузки заказов: Error: Не удалось загрузить заказы
+    at getAvailableOrders (orderService.js:121:1)
+    at async loadAvailableOrders (ManufacturerDashboard.js:57:1)
+(анонимная) @ injected.js:37Пояснение к ошибке
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13Пояснение к ошибке
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13Пояснение к ошибке
+identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaSyCncX1xNkkTuAf0R9gELdkM_FCMd-8R40w:1  Failed to load resource: the server responded with a status of 400 ()Пояснение к ошибке
+injected.js:37 Ошибка входа: FirebaseError: Firebase: Error (auth/invalid-credential).
+    at createErrorInternal (assert.ts:146:1)
+    at _fail (assert.ts:65:1)
+    at _performFetchWithErrorHandling (index.ts:243:1)
+    at async _performSignInRequest (index.ts:264:1)
+    at async _signInWithCredential (credential.ts:44:1)
+    at async handleSubmit (Login.js:47:1)
+(анонимная) @ injected.js:37Пояснение к ошибке
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13Пояснение к ошибке
+injected.js:37 [2025-11-20T18:40:17.245Z]  @firebase/firestore: Firestore (12.6.0): Uncaught Error in snapshot listener: FirebaseError: [code=failed-precondition]: The query requires an index. You can create it here: https://console.firebase.google.com/v1/r/project/shveimost/firestore/indexes?create_composite=Ckpwcm9qZWN0cy9zaHZlaW1vc3QvZGF0YWJhc2VzLyhkZWZhdWx0KS9jb2xsZWN0aW9uR3JvdXBzL21lc3NhZ2VzL2luZGV4ZXMvXxABGgoKBmlzUmVhZBABGg0KCXRpbWVzdGFtcBACGgwKCF9fbmFtZV9fEAI
+(анонимная) @ injected.js:37Пояснение к ошибке
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient @ WebSocketClient.js:13
+initSocket @ socket.js:27
+(анонимная) @ socket.js:51Пояснение к ошибке

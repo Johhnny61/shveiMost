@@ -619,23 +619,6 @@ const VerificationQueue = () => {
     }
   };
 
-  const mockVerifications = [
-    {
-      id: 1,
-      manufacturerName: 'Швейный цех "Новый"',
-      email: 'new@sewing.kg',
-      phone: '+996 555 123 456',
-      company: 'ОсОО "Новый цех"',
-      submittedAt: '2024-11-20',
-      documents: {
-        inn: 'inn_photo.jpg',
-        certificate: 'certificate.jpg',
-        photos: ['workshop1.jpg', 'workshop2.jpg', 'workshop3.jpg'],
-        portfolio: ['sample1.jpg', 'sample2.jpg']
-      }
-    }
-  ];
-
   /**
    * Обработчик одобрения верификации производителя
    * @param {Object} request - Заявка на верификацию

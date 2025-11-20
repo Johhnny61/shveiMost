@@ -193,10 +193,10 @@ export const sendFile = async (orderId, senderId, senderName, file, senderRole) 
  */
 export const subscribeToMessages = (orderId, callback) => {
   try {
+    // Упрощенный запрос без orderBy для избежания составных индексов
     const q = query(
       collection(db, 'messages'),
-      where('orderId', '==', orderId),
-      orderBy('timestamp', 'asc')
+      where('orderId', '==', orderId)
     );
 
     const unsubscribe = onSnapshot(q, (querySnapshot) => {
@@ -207,6 +207,7 @@ export const subscribeToMessages = (orderId, callback) => {
           id: doc.id,
           ...data,
           timestamp: data.timestamp?.toDate() || new Date(),
+          timestampMs: data.timestamp?.toDate()?.getTime() || 0,
           // Форматируем время для отображения
           timeString: data.timestamp?.toDate()?.toLocaleTimeString('ru-RU', {
             hour: '2-digit',
@@ -214,6 +215,9 @@ export const subscribeToMessages = (orderId, callback) => {
           }) || 'Сейчас'
         });
       });
+      
+      // Сортируем на клиенте по времени (старые первыми)
+      messages.sort((a, b) => a.timestampMs - b.timestampMs);
       
       callback(messages);
     });
@@ -234,31 +238,33 @@ export const subscribeToMessages = (orderId, callback) => {
  */
 export const markMessagesAsRead = async (orderId, readerId) => {
   try {
-    // Получаем непрочитанные сообщения от других пользователей
+    // Упрощенный запрос без составных индексов
     const q = query(
       collection(db, 'messages'),
-      where('orderId', '==', orderId),
-      where('senderId', '!=', readerId),
-      where('isRead', '==', false)
+      where('orderId', '==', orderId)
     );
 
-    // В реальном приложении здесь нужно использовать batch update
-    // Для простоты делаем через обычные update
     const querySnapshot = await getDocs(q);
     const updatePromises = [];
     
+    // Фильтруем на клиенте: только сообщения от других и непрочитанные
     querySnapshot.forEach((doc) => {
-      updatePromises.push(
-        updateDoc(doc.ref, { isRead: true })
-      );
+      const data = doc.data();
+      if (data.senderId !== readerId && data.isRead === false) {
+        updatePromises.push(
+          updateDoc(doc.ref, { isRead: true })
+        );
+      }
     });
 
     await Promise.all(updatePromises);
 
     // Сбрасываем счетчик непрочитанных сообщений в заказе
-    await updateDoc(doc(db, 'orders', orderId), {
-      unreadCount: 0
-    });
+    if (updatePromises.length > 0) {
+      await updateDoc(doc(db, 'orders', orderId), {
+        unreadCount: 0
+      });
+    }
 
     console.log('✅ Сообщения отмечены как прочитанные');
 
@@ -275,15 +281,24 @@ export const markMessagesAsRead = async (orderId, readerId) => {
  */
 export const getUnreadCount = async (orderId, userId) => {
   try {
+    // Упрощенный запрос без составных индексов
     const q = query(
       collection(db, 'messages'),
-      where('orderId', '==', orderId),
-      where('senderId', '!=', userId),
-      where('isRead', '==', false)
+      where('orderId', '==', orderId)
     );
 
     const querySnapshot = await getDocs(q);
-    return querySnapshot.size;
+    
+    // Фильтруем на клиенте: только сообщения от других и непрочитанные
+    let count = 0;
+    querySnapshot.forEach((doc) => {
+      const data = doc.data();
+      if (data.senderId !== userId && data.isRead === false) {
+        count++;
+      }
+    });
+    
+    return count;
 
   } catch (error) {
     console.error('❌ Ошибка получения количества непрочитанных:', error);

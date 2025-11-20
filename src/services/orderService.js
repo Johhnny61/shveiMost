@@ -85,34 +85,39 @@ export const createOrder = async (customerId, orderData, images = []) => {
  */
 export const getAvailableOrders = async (filters = {}) => {
   try {
+    // Упрощенный запрос без orderBy для избежания составных индексов
     let q = query(
       collection(db, 'orders'),
-      where('status', '==', 'open'),
-      orderBy('createdAt', 'desc')
+      where('status', '==', 'open')
     );
-
-    // Применяем фильтры
-    if (filters.category) {
-      q = query(q, where('category', '==', filters.category));
-    }
-
-    if (filters.limit) {
-      q = query(q, limit(filters.limit));
-    }
 
     const querySnapshot = await getDocs(q);
     const orders = [];
     
     querySnapshot.forEach((doc) => {
       const data = doc.data();
+      // Применяем фильтры на клиенте
+      if (filters.category && data.category !== filters.category) {
+        return;
+      }
+      
       orders.push({
         id: doc.id,
         ...data,
         createdAt: data.createdAt?.toDate()?.toLocaleDateString('ru-RU'),
+        createdAtTimestamp: data.createdAt?.toDate()?.getTime() || 0,
         deadline: data.deadline || 'Не указан',
         responseCount: data.responses?.length || 0
       });
     });
+
+    // Сортируем на клиенте по времени создания (новые первыми)
+    orders.sort((a, b) => b.createdAtTimestamp - a.createdAtTimestamp);
+    
+    // Применяем limit на клиенте
+    if (filters.limit) {
+      return orders.slice(0, filters.limit);
+    }
 
     return orders;
 

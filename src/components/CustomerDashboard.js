@@ -101,6 +101,7 @@ const CustomerDashboard = () => {
         <nav className="-mb-px flex space-x-8">
           {[
             { id: 'orders', name: 'Мои заказы', icon: '📋' },
+            { id: 'messages', name: 'Сообщения', icon: '💬' },
             { id: 'create', name: 'Создать заказ', icon: '➕' },
             { id: 'manufacturers', name: 'Производители', icon: '🏭' }
           ].map((tab) => (
@@ -140,6 +141,13 @@ const CustomerDashboard = () => {
             orders={orders} 
             loading={loading} 
             onRefresh={loadOrders}
+            onOpenChat={(order) => setChatModal({ isOpen: true, order })}
+          />
+        )}
+        {activeTab === 'messages' && (
+          <Messages 
+            orders={orders}
+            loading={loading}
             onOpenChat={(order) => setChatModal({ isOpen: true, order })}
           />
         )}
@@ -336,6 +344,70 @@ const ManufacturersList = () => {
                 Написать сообщение
               </button>
             </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/**
+ * Компонент вкладки сообщений
+ * Показывает список чатов по активным заказам
+ */
+const Messages = ({ orders, loading, onOpenChat }) => {
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="text-center">
+          <div className="w-8 h-8 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-600">Загрузка сообщений...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Фильтруем только заказы где выбран производитель (есть чат)
+  const ordersWithChat = orders.filter(order => order.selectedManufacturerId);
+
+  if (ordersWithChat.length === 0) {
+    return (
+      <div className="text-center py-12">
+        <div className="text-6xl mb-4">💬</div>
+        <h3 className="text-xl font-semibold text-gray-800 mb-2">Нет активных чатов</h3>
+        <p className="text-gray-600">
+          Чаты появятся когда вы выберете производителя для заказа
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-xl font-semibold text-gray-900 mb-4">💬 Активные чаты</h3>
+      
+      {ordersWithChat.map(order => (
+        <div key={order.id} className="card hover:shadow-lg transition-shadow cursor-pointer" onClick={() => onOpenChat(order)}>
+          <div className="flex items-center justify-between">
+            <div className="flex-1">
+              <div className="flex items-center mb-2">
+                <h4 className="text-lg font-semibold text-gray-900 mr-2">{order.title}</h4>
+                <span className={`text-xs px-2 py-1 rounded-full ${getStatusStyles(order.status)}`}>
+                  {getStatusText(order.status)}
+                </span>
+              </div>
+              <p className="text-sm text-gray-600 mb-1">👤 Производитель: {order.selectedManufacturerName}</p>
+              <p className="text-sm text-gray-500">📅 Создан: {order.createdAt}</p>
+            </div>
+            <button 
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenChat(order);
+              }}
+              className="btn-primary ml-4"
+            >
+              💬 Открыть чат
+            </button>
           </div>
         </div>
       ))}
