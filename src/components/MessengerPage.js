@@ -38,7 +38,14 @@ const MessengerPage = () => {
       scrollToBottom();
     });
 
-    markMessagesAsRead(selectedChat.orderId, currentUser.uid);
+    // Помечаем сообщения как прочитанные и обновляем список чатов
+    markMessagesAsRead(selectedChat.orderId, currentUser.uid).then(() => {
+      // Даем время на обновление в Firestore, затем перезагружаем список чатов
+      setTimeout(() => {
+        loadChats();
+      }, 500);
+    });
+    
     return () => unsubscribe();
   }, [selectedChat, currentUser]);
 
@@ -157,7 +164,7 @@ const MessengerPage = () => {
         }, null);
         
         const unreadCount = msgs.filter(msg => 
-          msg.senderId !== currentUser.uid && !msg.read
+          msg.senderId !== currentUser.uid && !msg.isRead && !msg.read
         ).length;
         
         if (orderId.startsWith('direct_admin_')) {
