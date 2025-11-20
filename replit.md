@@ -55,6 +55,14 @@ The project directory is structured for modularity, separating components, conte
   - Added detailed order view with all information, images, and action buttons
 - **Customer Profile Enhancement**: Added business information fields - monthly revenue (₸), selling categories (multi-select from 9 options), marketplace/website link
 - **Firestore Security Rules Fix**: Fixed permission-denied error in chat - admins and testers can now send messages
+- **Messenger Page (Nov 20, 2025)**:
+  - Created standalone MessengerPage component with Telegram-style two-panel interface (conversation list + chat view)
+  - Added /messenger route for unified messaging experience across all user roles
+  - Updated Dashboard notification icon to redirect to /messenger instead of dropdown
+  - Implemented chatService.js logic to skip order document updates for direct chats (orderId starting with "direct_")
+  - Enhanced Firestore security rules for direct_admin_* chats - now restricted to admin and specific participant only (not all authenticated users)
+  - Fixed all Firestore Timestamp rendering errors across AdminDashboard, ManufacturerDashboard, CustomerDashboard, ResponsesModal - converted timestamp objects to localized strings using toDate().toLocaleDateString/toLocaleString
+  - Architecture: Direct chats use format "direct_admin_${userId}" as orderId, bypassing order document requirements
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage
