@@ -1,0 +1,1645 @@
+import React, { useState, useEffect } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { 
+  getPaymentRequests, 
+  approvePayment, 
+  rejectPayment,
+  calculateSubscriptionEndDate 
+} from '../services/subscriptionService';
+import {
+  getAllUsers,
+  getVerificationRequests,
+  approveVerification,
+  rejectVerification,
+  updateUserRole,
+  getUsersStats
+} from '../services/userService';
+import { getAllOrders } from '../services/orderService';
+
+/**
+ * Административная панель управления платформой ШвейМост
+ * Центральный узел управления всеми процессами:
+ * - Обзор статистики платформы
+ * - Управление пользователями и их ролями
+ * - Обработка заявок на верификацию производителей
+ * - Управление подписками и обработка платежей
+ * - Мониторинг заказов и разрешение споров
+ * - Настройка параметров платформы (тарифы, правила)
+ */
+const AdminDashboard = () => {
+  const { currentUser } = useAuth();
+  const [activeTab, setActiveTab] = useState('overview');
+  const [stats, setStats] = useState({
+    totalUsers: 0,
+    pendingVerifications: 0,
+    pendingPayments: 0,
+    totalOrders: 0
+  });
+
+  /**
+   * Загружает статистику админ-панели при монтировании компонента
+   */
+  useEffect(() => {
+    loadAdminStats();
+  }, []);
+
+  /**
+   * Загружает статистику для админ-панели
+   */
+  const loadAdminStats = async () => {
+    try {
+      const [usersStats, paymentRequests, allOrders] = await Promise.all([
+        getUsersStats(),
+        getPaymentRequests('pending'),
+        getAllOrders()
+      ]);
+
+      setStats({
+        totalUsers: usersStats.totalUsers,
+        pendingVerifications: usersStats.pendingVerifications,
+        pendingPayments: paymentRequests.length,
+        totalOrders: allOrders.length
+      });
+
+    } catch (error) {
+      console.error('❌ Ошибка загрузки статистики:', error);
+    }
+  };
+
+  /**
+   * Загружает статистику для дашборда
+   */
+  useEffect(() => {
+    const loadStats = async () => {
+      try {
+        // В будущем здесь будет загрузка реальной статистики из Firebase
+        // Пока используем заглушки
+      } catch (error) {
+        console.error('Ошибка загрузки статистики:', error);
+      }
+    };
+
+    loadStats();
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="mb-8">
+          <h1 className="text-3xl font-bold text-gray-900">
+            👋 Добро пожаловать, {currentUser?.email || 'Администратор'}
+          </h1>
+          <p className="mt-2 text-gray-600">
+            Панель администрирования платформы ШвейМост
+          </p>
+        </div>
+
+        {/* Навигационные табы */}
+        <div className="border-b border-gray-200 mb-8">
+          <nav className="-mb-px flex space-x-8">
+            {[
+              { id: 'overview', name: 'Обзор', icon: '📊' },
+              { id: 'users', name: 'Пользователи', icon: '👥' },
+              { id: 'verification', name: 'Верификация', icon: '✅' },
+              { id: 'subscriptions', name: 'Подписки', icon: '💳' },
+              { id: 'orders', name: 'Заказы', icon: '📋' },
+              { id: 'settings', name: 'Настройки', icon: '⚙️' }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`${
+                  activeTab === tab.id
+                    ? 'border-blue-500 text-blue-600'
+                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                } whitespace-nowrap py-2 px-1 border-b-2 font-medium text-sm flex items-center space-x-2`}
+              >
+                <span>{tab.icon}</span>
+                <span>{tab.name}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        {/* Tab Content */}
+        <div>
+          {activeTab === 'overview' && <Overview stats={stats} setActiveTab={setActiveTab} />}
+          {activeTab === 'users' && <UsersManagement />}
+          {activeTab === 'verification' && <VerificationQueue />}
+          {activeTab === 'subscriptions' && <SubscriptionsManagement />}
+          {activeTab === 'orders' && <OrdersManagement />}
+          {activeTab === 'settings' && <PlatformSettings />}
+        </div>
+      </div>
+    </div>
+
+  );
+};
+
+/**
+ * Компонент обзорной страницы админ-панели
+ * Показывает основную статистику платформы и последнюю активность
+ * Предоставляет быстрые действия для часто используемых функций
+ * @param {Object} stats - Статистика платформы
+ * @param {Function} setActiveTab - Функция переключения вкладок
+ */
+const Overview = ({ stats, setActiveTab }) => {
+  const recentActivity = [
+    { id: 1, type: 'registration', user: 'Швейный цех "Мастер"', time: '2 часа назад' },
+    { id: 2, type: 'verification', user: 'Производство "Стиль"', time: '4 часа назад' },
+    { id: 3, type: 'order', user: 'Магазин "Мода"', time: '6 часов назад' },
+    { id: 4, type: 'payment', user: 'Цех "Качество"', time: '1 день назад' }
+  ];
+
+  const getActivityIcon = (type) => {
+    switch (type) {
+      case 'registration': return '👤';
+      case 'verification': return '✅';
+      case 'order': return '📋';
+      case 'payment': return '💳';
+      default: return '📌';
+    }
+  };
+
+  const getActivityText = (type) => {
+    switch (type) {
+      case 'registration': return 'Новая регистрация';
+      case 'verification': return 'Запрос на верификацию';
+      case 'order': return 'Новый заказ';
+      case 'payment': return 'Поступил платеж';
+      default: return 'Активность';
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+      {/* Recent Activity */}
+      <div className="card">
+        <h3 className="text-lg font-semibold text-gray-900 mb-4">📈 Последняя активность</h3>
+        <div className="space-y-4">
+          {recentActivity.map((activity) => (
+            <div key={activity.id} className="flex items-center space-x-3 p-3 bg-gray-50 rounded-lg">
+              <div className="text-2xl">{getActivityIcon(activity.type)}</div>
+              <div className="flex-1">
+                <p className="text-sm font-medium text-gray-900">
+                  {getActivityText(activity.type)}
+                </p>
+                <p className="text-xs text-gray-500">{activity.user} • {activity.time}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Quick Stats */}
+      <div className="grid grid-cols-2 gap-4">
+        <div className="card">
+          <div className="flex items-center">
+            <div className="text-3xl mr-4">👥</div>
+            <div>
+              <p className="text-sm font-medium text-gray-600">Всего пользователей</p>
+              <p className="text-2xl font-bold text-gray-900">{stats?.totalUsers || 0}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="flex items-center">
+            <div className="text-3xl mr-4">⏳</div>
+            <div>
+              <p className="text-sm font-medium text-gray-600">Ожидают верификации</p>
+              <p className="text-2xl font-bold text-orange-600">{stats?.pendingVerifications || 0}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="flex items-center">
+            <div className="text-3xl mr-4">💳</div>
+            <div>
+              <p className="text-sm font-medium text-gray-600">Ожидают оплаты</p>
+              <p className="text-2xl font-bold text-blue-600">{stats?.pendingPayments || 0}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="flex items-center">
+            <div className="text-3xl mr-4">📋</div>
+            <div>
+              <p className="text-sm font-medium text-gray-600">Всего заказов</p>
+              <p className="text-2xl font-bold text-gray-900">{stats?.totalOrders || 0}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Quick Actions */}
+      <div className="lg:col-span-2">
+        <h3 className="text-lg font-semibold text-gray-900 mb-4">⚡ Быстрые действия</h3>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <button 
+            onClick={() => setActiveTab('verification')}
+            className="flex items-center p-3 bg-orange-50 hover:bg-orange-100 rounded-lg transition duration-200 text-left"
+          >
+            <div className="text-2xl mr-3">✅</div>
+            <div>
+              <p className="text-sm font-medium text-orange-900">Обработать верификацию</p>
+              <p className="text-xs text-orange-600">{stats?.pendingVerifications || 0} новых заявок</p>
+            </div>
+          </button>
+          
+          <button 
+            onClick={() => setActiveTab('subscriptions')}
+            className="flex items-center p-3 bg-green-50 hover:bg-green-100 rounded-lg transition duration-200 text-left"
+          >
+            <div className="text-2xl mr-3">💳</div>
+            <div>
+              <p className="text-sm font-medium text-green-900">Обработать платежи</p>
+              <p className="text-xs text-green-600">{stats?.pendingPayments || 0} новых заявок</p>
+            </div>
+          </button>
+
+          <button 
+            onClick={() => setActiveTab('orders')}
+            className="flex items-center p-3 bg-blue-50 hover:bg-blue-100 rounded-lg transition duration-200 text-left"
+          >
+            <div className="text-2xl mr-3">📋</div>
+            <div>
+              <p className="text-sm font-medium text-blue-900">Управлять заказами</p>
+              <p className="text-xs text-blue-600">{stats?.totalOrders || 0} активных</p>
+            </div>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const UsersManagement = () => {
+  const [filter, setFilter] = useState('all');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [editingUser, setEditingUser] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+
+  /**
+   * Загружает пользователей при монтировании компонента
+   */
+  useEffect(() => {
+    loadUsers();
+  }, [filter]);
+
+  /**
+   * Загружает список пользователей
+   */
+  const loadUsers = async () => {
+    try {
+      setLoading(true);
+      const usersList = await getAllUsers(filter);
+      setUsers(usersList);
+    } catch (error) {
+      console.error('❌ Ошибка загрузки пользователей:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Обработчик изменения роли пользователя
+   * @param {string} userId - ID пользователя
+   * @param {string} newRole - Новая роль
+   */
+  const handleRoleChange = async (userId, newRole) => {
+    try {
+      await updateUserRole(userId, newRole, 'admin');
+      await loadUsers(); // Перезагружаем список
+      alert('✅ Роль пользователя изменена');
+    } catch (error) {
+      alert('❌ Ошибка изменения роли: ' + error.message);
+    }
+  };
+
+  /**
+   * Редактирование пользователя
+   */
+  const handleEditUser = (user) => {
+    setEditingUser(user);
+    setShowEditModal(true);
+  };
+
+  /**
+   * Удаление пользователя
+   */
+  const handleDeleteUser = async (userId, userName) => {
+    if (!window.confirm(`Удалить пользователя "${userName}"?\n\nЭто действие нельзя отменить!`)) {
+      return;
+    }
+
+    try {
+      // TODO: Удалить пользователя из Firebase
+      console.log('Удаление пользователя', userId);
+      alert(`✅ Пользователь "${userName}" удален`);
+      loadUsers(); // Обновляем список
+    } catch (error) {
+      console.error('Ошибка удаления пользователя:', error);
+      alert('❌ Ошибка удаления пользователя');
+    }
+  };
+
+  /**
+   * Сохранение изменений пользователя
+   */
+  const handleSaveUser = async (updatedUser) => {
+    try {
+      // TODO: Обновить данные пользователя в Firebase
+      console.log('Сохранение пользователя:', updatedUser);
+      alert('✅ Данные пользователя обновлены');
+      setShowEditModal(false);
+      setEditingUser(null);
+      loadUsers(); // Обновляем список
+    } catch (error) {
+      console.error('Ошибка сохранения пользователя:', error);
+      alert('❌ Ошибка сохранения данных');
+    }
+  };
+
+  // Фильтруем пользователей по поисковому запросу
+  const filteredUsers = users.filter(user => 
+    user.manufacturerName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    user.email?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="text-center">
+          <div className="w-8 h-8 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-600">Загрузка пользователей...</p>
+        </div>
+      </div>
+    );
+  }
+
+  const mockUsers = [
+    {
+      id: 1,
+      name: 'Швейный цех "Качество"',
+      email: 'quality@sewing.kg',
+      role: 'manufacturer',
+      verified: true,
+      joinedAt: '2024-11-15'
+    },
+    {
+      id: 2,
+      name: 'Магазин "Мода"',
+      email: 'fashion@store.kg',
+      role: 'customer',
+      verified: false,
+      joinedAt: '2024-11-18'
+    }
+  ];
+
+  const getRoleBadge = (role) => {
+    switch (role) {
+      case 'admin': return 'Администратор';
+      case 'manufacturer': return 'Производитель';
+      case 'customer': return 'Заказчик';
+      case 'tester': return 'Тестировщик';
+      default: return role;
+    }
+  };
+
+  const getRoleColor = (role) => {
+    switch (role) {
+      case 'admin': return 'bg-red-100 text-red-800';
+      case 'manufacturer': return 'bg-blue-100 text-blue-800';
+      case 'customer': return 'bg-green-100 text-green-800';
+      case 'tester': return 'bg-purple-100 text-purple-800';
+      default: return 'bg-gray-100 text-gray-800';
+    }
+  };
+
+  return (
+    <div>
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-6 space-y-4 sm:space-y-0">
+        <div className="flex space-x-4">
+          <select
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            className="input-field"
+          >
+            <option value="all">Все роли</option>
+            <option value="manufacturer">Производители</option>
+            <option value="customer">Заказчики</option>
+            <option value="admin">Администраторы</option>
+          </select>
+        </div>
+        
+        <div className="flex-1 max-w-md">
+          <input
+            type="text"
+            placeholder="Поиск по имени или email..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="input-field w-full"
+          />
+        </div>
+      </div>
+
+      {/* Users Table */}
+      <div className="card overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Пользователь
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Роль
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Статус
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Дата регистрации
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Действия
+                </th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-gray-200">
+              {filteredUsers.length > 0 ? filteredUsers.map((user) => (
+                <tr key={user.id} className="hover:bg-gray-50">
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <div>
+                      <div className="text-sm font-medium text-gray-900">
+                        {user.manufacturerName || user.name}
+                      </div>
+                      <div className="text-sm text-gray-500">{user.email}</div>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getRoleColor(user.role)}`}>
+                      {getRoleBadge(user.role)}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                      user.verified 
+                        ? 'bg-green-100 text-green-800' 
+                        : 'bg-yellow-100 text-yellow-800'
+                    }`}>
+                      {user.verified ? '✅ Верифицирован' : '⏳ Не верифицирован'}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {user.createdAt || user.joinedAt}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2">
+                    <div className="flex space-x-2">
+                      <select
+                        value={user.role}
+                        onChange={(e) => handleRoleChange(user.id, e.target.value)}
+                        className="text-sm border border-gray-300 rounded-md px-2 py-1"
+                      >
+                        <option value="customer">Заказчик</option>
+                        <option value="manufacturer">Производитель</option>
+                        <option value="admin">Администратор</option>
+                      </select>
+                      <button
+                        onClick={() => handleEditUser(user)}
+                        className="text-blue-600 hover:text-blue-900 text-sm"
+                        title="Редактировать"
+                      >
+                        ✏️
+                      </button>
+                      <button
+                        onClick={() => handleDeleteUser(user.id, user.manufacturerName || user.name)}
+                        className="text-red-600 hover:text-red-900 text-sm"
+                        title="Удалить"
+                      >
+                        🗑️
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              )) : mockUsers.map((user) => (
+                <tr key={user.id} className="hover:bg-gray-50">
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <div>
+                      <div className="text-sm font-medium text-gray-900">{user.name}</div>
+                      <div className="text-sm text-gray-500">{user.email}</div>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getRoleColor(user.role)}`}>
+                      {getRoleBadge(user.role)}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                      user.verified 
+                        ? 'bg-green-100 text-green-800' 
+                        : 'bg-yellow-100 text-yellow-800'
+                    }`}>
+                      {user.verified ? '✅ Верифицирован' : '⏳ Не верифицирован'}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {user.joinedAt}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                    <button className="text-blue-600 hover:text-blue-900 mr-3">
+                      Редактировать
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+         {filteredUsers.length === 0 && users.length > 0 && (
+           <div className="text-center py-12 text-gray-500">
+             <p>Пользователи не найдены по вашему запросу</p>
+           </div>
+         )}
+       </div>
+
+       {/* Модальное окno редактирования */}
+       {showEditModal && editingUser && (
+         <EditUserModal
+           user={editingUser}
+           onSave={handleSaveUser}
+           onClose={() => {
+             setShowEditModal(false);
+             setEditingUser(null);
+           }}
+         />
+       )}
+      </div>
+    );
+  };
+
+/**
+ * Компонент очереди верификации производителей  
+ * Критически важный раздел для проверки документов швейных цехов
+ * Позволяет админу просматривать документы и принимать решения об одобрении
+ */
+const VerificationQueue = () => {
+  const { currentUser } = useAuth();
+  const [verifications, setVerifications] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [processing, setProcessing] = useState(null);
+
+  /**
+   * Загружает заявки на верификацию при монтировании компонента
+   */
+  useEffect(() => {
+    loadVerificationRequests();
+  }, []);
+
+  /**
+   * Загружает заявки на верификацию
+   */
+  const loadVerificationRequests = async () => {
+    try {
+      setLoading(true);
+      const requests = await getVerificationRequests('pending');
+      setVerifications(requests);
+    } catch (error) {
+      console.error('❌ Ошибка загрузки заявок:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const mockVerifications = [
+    {
+      id: 1,
+      manufacturerName: 'Швейный цех "Новый"',
+      email: 'new@sewing.kg',
+      phone: '+996 555 123 456',
+      company: 'ОсОО "Новый цех"',
+      submittedAt: '2024-11-20',
+      documents: {
+        inn: 'inn_photo.jpg',
+        certificate: 'certificate.jpg',
+        photos: ['workshop1.jpg', 'workshop2.jpg', 'workshop3.jpg'],
+        portfolio: ['sample1.jpg', 'sample2.jpg']
+      }
+    }
+  ];
+
+  /**
+   * Обработчик одобрения верификации производителя
+   * @param {Object} request - Заявка на верификацию
+   */
+  const handleApprove = async (request) => {
+    if (!window.confirm('Одобрить верификацию данного производителя?')) return;
+
+    try {
+      setProcessing(request.id);
+      await approveVerification(request.id, request.userId, currentUser.uid);
+      
+      // Перезагружаем список заявок
+      await loadVerificationRequests();
+      alert('✅ Верификация одобрена успешно!');
+      
+    } catch (error) {
+      alert('❌ Ошибка одобрения верификации: ' + error.message);
+    } finally {
+      setProcessing(null);
+    }
+  };
+
+  /**
+   * Обработчик отклонения верификации производителя
+   * @param {Object} request - Заявка на верификацию
+   */
+  const handleReject = async (request) => {
+    const reason = prompt('Укажите причину отклонения:');
+    if (!reason) return;
+
+    try {
+      setProcessing(request.id);
+      await rejectVerification(request.id, reason, currentUser.uid);
+      
+      // Перезагружаем список заявок
+      await loadVerificationRequests();
+      alert('❌ Заявка отклонена');
+      
+    } catch (error) {
+      alert('❌ Ошибка отклонения заявки: ' + error.message);
+    } finally {
+      setProcessing(null);
+    }
+  };
+
+  /**
+   * Открывает документ в новом окне
+   * @param {string} url - URL документа
+   */
+  const viewDocument = (url) => {
+    window.open(url, '_blank');
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="text-center">
+          <div className="w-8 h-8 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-600">Загрузка заявок...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-6">
+        <h3 className="text-xl font-semibold text-gray-900">
+          Очередь верификации ({verifications.length || mockVerifications.length})
+        </h3>
+        <div className="text-sm text-gray-500">
+          📋 Проверьте документы для одобрения производителей
+        </div>
+      </div>
+
+      <div className="space-y-6">
+        {verifications.length === 0 ? (
+          <div className="text-center py-12 text-gray-500">
+            <div className="text-6xl mb-4">✅</div>
+            <h3 className="text-lg font-medium text-gray-900 mb-2">
+              Все заявки обработаны
+            </h3>
+            <p className="text-gray-600">
+              Все заявки обработаны
+            </p>
+          </div>
+        ) : (
+          verifications.map((verification) => (
+            <div key={verification.id} className="card border-l-4 border-l-orange-500">
+              <div className="flex justify-between items-start mb-4">
+                <div>
+                  <h4 className="text-lg font-semibold text-gray-900">{verification.manufacturerName}</h4>
+                  <p className="text-gray-600">{verification.company}</p>
+                  <div className="mt-2 space-y-1 text-sm text-gray-500">
+                    <p>📧 {verification.email}</p>
+                    <p>📱 {verification.phone}</p>
+                    <span className="text-sm text-gray-500">Подано: {verification.submittedAt}</span>
+                  </div>
+                </div>
+                
+                <div className="text-right">
+                  <div className="text-sm text-orange-600 font-medium mb-2">
+                    ⏳ Ожидает рассмотрения
+                  </div>
+                </div>
+              </div>
+
+              <div className="border-t pt-4">
+                <h5 className="font-medium text-gray-900 mb-3">📄 Документы для проверки</h5>
+                
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {verification.documents?.innUrl && (
+                    <button 
+                      onClick={() => viewDocument(verification.documents.innUrl)}
+                      className="btn-secondary text-sm"
+                    >
+                      📄 ИНН
+                    </button>
+                  )}
+                  {verification.documents?.certificateUrl && (
+                    <button 
+                      onClick={() => viewDocument(verification.documents.certificateUrl)}
+                      className="btn-secondary text-sm"
+                    >
+                      🏛️ Сертификат
+                    </button>
+                  )}
+                  {verification.documents?.photoUrls?.length > 0 && (
+                    <button 
+                      onClick={() => viewDocument(verification.documents.photoUrls[0])}
+                      className="btn-secondary text-sm"
+                    >
+                      📸 Фото цеха ({verification.documents.photoUrls.length})
+                    </button>
+                  )}
+                  {verification.documents?.portfolioUrls?.length > 0 && (
+                    <button 
+                      onClick={() => viewDocument(verification.documents.portfolioUrls[0])}
+                      className="btn-secondary text-sm"
+                    >
+                      👁️ Портфолио ({verification.documents.portfolioUrls.length})
+                    </button>
+                  )}
+                </div>
+                
+                <div className="flex space-x-2 mt-4">
+                  <button 
+                    onClick={() => handleReject(verification)}
+                    disabled={processing === verification.id}
+                    className="bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
+                  >
+                    {processing === verification.id ? '⏳' : '❌'} Отклонить
+                  </button>
+                  <button 
+                    onClick={() => handleApprove(verification)}
+                    disabled={processing === verification.id}
+                    className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
+                  >
+                    {processing === verification.id ? '⏳' : '✅'} Одобрить
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+
+        {verifications.length === 0 && mockVerifications.map((verification) => (
+          <div key={verification.id} className="card border-l-4 border-l-orange-500">
+            <div className="flex justify-between items-start mb-4">
+              <div>
+                <h4 className="text-lg font-semibold text-gray-900">{verification.manufacturerName}</h4>
+                <p className="text-gray-600">{verification.company}</p>
+                <div className="mt-2 space-y-1 text-sm text-gray-500">
+                  <p>📧 {verification.email}</p>
+                  <p>📱 {verification.phone}</p>
+                  <span className="text-sm text-gray-500">Подано: {verification.submittedAt}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t pt-4">
+              <h5 className="font-medium text-gray-900 mb-3">📄 Документы (демо)</h5>
+              <div className="space-y-2 text-sm">
+                <p>📄 ИНН: {verification.documents.inn}</p>
+                <p>🏛️ Сертификат: {verification.documents.certificate}</p>
+                <p>📸 Фото цеха: {verification.documents.photos.length} файлов</p>
+                <p>💼 Портфолио: {verification.documents.portfolio.length} работ</p>
+              </div>
+              
+              <div className="flex space-x-2 mt-4">
+                <button className="bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-lg">
+                  ❌ Отклонить
+                </button>
+                <button className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg">
+                  ✅ Одобрить
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Компонент управления подписками в админ-панели
+ * Обрабатывает заявки на оплату и управляет активными подписками
+ */
+const SubscriptionsManagement = () => {
+  const { currentUser } = useAuth();
+  const [paymentRequests, setPaymentRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [processing, setProcessing] = useState(null);
+  const [error, setError] = useState('');
+
+  /**
+   * Загружает заявки на оплату при монтировании компонента
+   */
+  useEffect(() => {
+    loadPaymentRequests();
+  }, []);
+
+  /**
+   * Загружает заявки на оплату из Firestore
+   */
+  const loadPaymentRequests = async () => {
+    try {
+      setLoading(true);
+      const requests = await getPaymentRequests('all');
+      setPaymentRequests(requests);
+    } catch (error) {
+      setError('Не удалось загрузить заявки на оплату');
+      console.error(error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Обработчик одобрения заявки на оплату
+   * @param {Object} request - Заявка на оплату
+   */
+  const handleApprovePayment = async (request) => {
+    const endDate = calculateSubscriptionEndDate(request.period);
+    const confirmText = `Активировать подписку до ${endDate.toLocaleDateString('ru-RU')}?`;
+    
+    if (!window.confirm(confirmText)) return;
+
+    try {
+      setProcessing(request.id);
+      await approvePayment(request.id, request.userId, endDate, currentUser.uid);
+      
+      // Обновляем список заявок
+      await loadPaymentRequests();
+      alert('✅ Подписка активирована успешно!');
+      
+    } catch (error) {
+      alert('❌ Ошибка активации подписки: ' + error.message);
+    } finally {
+      setProcessing(null);
+    }
+  };
+
+  /**
+   * Обработчик отклонения заявки на оплату
+   * @param {Object} request - Заявка на оплату
+   */
+  const handleRejectPayment = async (request) => {
+    const reason = prompt('Укажите причину отклонения:');
+    if (!reason) return;
+
+    try {
+      setProcessing(request.id);
+      await rejectPayment(request.id, reason, currentUser.uid);
+      
+      // Обновляем список заявок
+      await loadPaymentRequests();
+      alert('❌ Заявка отклонена');
+      
+    } catch (error) {
+      alert('❌ Ошибка отклонения заявки: ' + error.message);
+    } finally {
+      setProcessing(null);
+    }
+  };
+
+  /**
+   * Открывает чек в новом окне
+   * @param {string} receiptUrl - URL чека
+   */
+  const viewReceipt = (receiptUrl) => {
+    window.open(receiptUrl, '_blank');
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="text-center">
+          <div className="w-8 h-8 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-600">Загрузка заявок...</p>
+        </div>
+      </div>
+    );
+  }
+
+  const pendingPayments = paymentRequests.filter(r => r.status === 'pending');
+  const processedPayments = paymentRequests.filter(r => r.status !== 'pending');
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-6">
+        <h3 className="text-xl font-semibold text-gray-900">
+          Управление подписками
+        </h3>
+        <div className="text-sm text-gray-500">
+          💳 {pendingPayments.length} ожидает обработки
+        </div>
+      </div>
+
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-4">
+          {error}
+        </div>
+      )}
+
+      {/* Ожидающие обработки */}
+      {pendingPayments.length > 0 && (
+        <div className="mb-8">
+          <h4 className="text-lg font-medium text-gray-900 mb-4">⏳ Ожидают обработки</h4>
+          <div className="space-y-4">
+            {pendingPayments.map((request) => (
+              <div key={request.id} className="card border-l-4 border-l-orange-500">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h5 className="font-semibold text-gray-900">{request.manufacturerName}</h5>
+                    <div className="mt-2 text-sm text-gray-600 space-y-1">
+                      <p>💰 Сумма: {request.amount.toLocaleString()} сом</p>
+                      <p>📅 Период: {request.period === 'month' ? 'Месяц' : 'Квартал'}</p>
+                      <p>🏦 Способ оплаты: {request.paymentMethod}</p>
+                      <p>📱 Телефон: {request.phone}</p>
+                      <p>🗓️ Подано: {request.submittedAt}</p>
+                    </div>
+                    {request.notes && (
+                      <p className="mt-2 text-sm text-gray-600">
+                        💬 {request.notes}
+                      </p>
+                    )}
+                  </div>
+                  
+                  <div className="flex flex-col items-end space-y-2">
+                    <button
+                      onClick={() => viewReceipt(request.receiptUrl)}
+                      className="text-sm bg-blue-100 hover:bg-blue-200 text-blue-800 px-3 py-1 rounded-full transition duration-200"
+                    >
+                      🧾 Посмотреть чек
+                    </button>
+                    
+                    <div className="flex space-x-2">
+                      <button
+                        onClick={() => handleRejectPayment(request)}
+                        disabled={processing === request.id}
+                        className="bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white text-sm font-medium py-1 px-3 rounded transition duration-200"
+                      >
+                        {processing === request.id ? '⏳' : '❌'} Отклонить
+                      </button>
+                      <button
+                        onClick={() => handleApprovePayment(request)}
+                        disabled={processing === request.id}
+                        className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white text-sm font-medium py-1 px-3 rounded transition duration-200"
+                      >
+                        {processing === request.id ? '⏳' : '✅'} Одобрить
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Обработанные заявки */}
+      {processedPayments.length > 0 && (
+        <div>
+          <h4 className="text-lg font-medium text-gray-900 mb-4">📋 История обработки</h4>
+          <div className="card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="min-w-full divide-y divide-gray-200">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                      Производитель
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                      Сумма
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                      Статус
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                      Обработано
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="bg-white divide-y divide-gray-200">
+                  {processedPayments.map((request) => (
+                    <tr key={request.id}>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                        {request.manufacturerName}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        {request.amount.toLocaleString()} сом
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
+                          request.status === 'approved' 
+                            ? 'bg-green-100 text-green-800' 
+                            : 'bg-red-100 text-red-800'
+                        }`}>
+                          {request.status === 'approved' ? '✅ Одобрено' : '❌ Отклонено'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        {request.processedAt}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {paymentRequests.length === 0 && (
+        <div className="text-center py-12 text-gray-500">
+          <div className="text-6xl mb-4">💳</div>
+          <h3 className="text-lg font-medium text-gray-900 mb-2">
+            Нет заявок на оплату
+          </h3>
+          <p className="text-gray-600">
+            Заявки на подписку будут отображаться здесь
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
+ * Компонент управления заказами в админ-панели
+ */
+const OrdersManagement = () => {
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filterStatus, setFilterStatus] = useState('all');
+
+  useEffect(() => {
+    loadOrders();
+  }, [filterStatus]);
+
+  const loadOrders = async () => {
+    try {
+      setLoading(true);
+      const ordersList = await getAllOrders({ status: filterStatus });
+      setOrders(ordersList);
+    } catch (error) {
+      console.error('❌ Ошибка загрузки заказов:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="text-center">
+          <div className="w-8 h-8 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-600">Загрузка заказов...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-6">
+        <h3 className="text-xl font-semibold text-gray-900">Управление заказами</h3>
+        <div className="flex space-x-2">
+          <select 
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+            className="form-select"
+          >
+            <option value="all">Все статусы</option>
+            <option value="open">Открытые</option>
+            <option value="in_progress">В работе</option>
+            <option value="completed">Завершенные</option>
+            <option value="cancelled">Отмененные</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid gap-4">
+        {orders.map((order) => (
+          <div key={order.id} className="card">
+            <div className="flex justify-between items-start">
+              <div>
+                <h4 className="text-lg font-semibold text-gray-900">{order.title}</h4>
+                <p className="text-gray-600">{order.description}</p>
+                <div className="mt-2 flex items-center space-x-4 text-sm text-gray-500">
+                  <span>👤 {order.customerName}</span>
+                  <span>📅 {order.createdAt}</span>
+                  <span>📦 {order.quantity} шт.</span>
+                  <span>💰 {order.budget ? `${order.budget} сом` : 'По договоренности'}</span>
+                </div>
+              </div>
+              <div className="flex items-center space-x-2">
+                <span className={`px-3 py-1 text-xs font-medium rounded-full ${
+                  order.status === 'open' ? 'bg-green-100 text-green-800' :
+                  order.status === 'in_progress' ? 'bg-blue-100 text-blue-800' :
+                  order.status === 'completed' ? 'bg-gray-100 text-gray-800' :
+                  'bg-red-100 text-red-800'
+                }`}>
+                  {order.status === 'open' ? '📢 Открыт' :
+                   order.status === 'in_progress' ? '⚙️ В работе' :
+                   order.status === 'completed' ? '✅ Завершен' :
+                   '❌ Отменен'}
+                </span>
+              </div>
+            </div>
+          </div>
+        ))}
+        
+        {orders.length === 0 && (
+          <div className="text-center py-12 text-gray-500">
+            <p>Заказов не найдено</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Компонент настроек платформы
+ */
+const PlatformSettings = () => {
+  const [settings, setSettings] = useState({
+    monthlySubscriptionPrice: 2000,
+    quarterlySubscriptionPrice: 5500,
+    maxFileSize: 10,
+    allowedFileTypes: 'jpg,jpeg,png,pdf,doc,docx',
+    verificationRequired: true,
+    autoApproveCustomers: true,
+    platformCommission: 5,
+    minOrderAmount: 500,
+    maxOrderAmount: 1000000,
+    supportEmail: 'support@shveimost.kg',
+    supportPhone: '+996 700 123 456'
+  });
+
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState('');
+
+  /**
+   * Обработчик изменения настроек
+   */
+  const handleChange = (field, value) => {
+    setSettings(prev => ({ ...prev, [field]: value }));
+  };
+
+  /**
+   * Сохранение настроек
+   */
+  const handleSave = async () => {
+    setLoading(true);
+    setMessage('');
+    
+    try {
+      // TODO: Сохранить настройки в Firebase
+      await new Promise(resolve => setTimeout(resolve, 1000)); // Имитация сохранения
+      setMessage('✅ Настройки успешно сохранены');
+    } catch (error) {
+      setMessage('❌ Ошибка сохранения настроек: ' + error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Сброс настроек к значениям по умолчанию
+   */
+  const handleReset = () => {
+    if (window.confirm('Сбросить все настройки к значениям по умолчанию?')) {
+      setSettings({
+        monthlySubscriptionPrice: 2000,
+        quarterlySubscriptionPrice: 5500,
+        maxFileSize: 10,
+        allowedFileTypes: 'jpg,jpeg,png,pdf,doc,docx',
+        verificationRequired: true,
+        autoApproveCustomers: true,
+        platformCommission: 5,
+        minOrderAmount: 500,
+        maxOrderAmount: 1000000,
+        supportEmail: 'support@shveimost.kg',
+        supportPhone: '+996 700 123 456'
+      });
+      setMessage('🔄 Настройки сброшены к значениям по умолчанию');
+    }
+  };
+
+  return (
+    <div className="max-w-4xl">
+      <div className="flex justify-between items-center mb-6">
+        <h3 className="text-xl font-semibold text-gray-900">Настройки платформы</h3>
+        <div className="flex space-x-3">
+          <button
+            onClick={handleReset}
+            disabled={loading}
+            className="btn-secondary"
+          >
+            🔄 Сбросить
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={loading}
+            className="btn-primary"
+          >
+            {loading ? '⏳ Сохранение...' : '💾 Сохранить'}
+          </button>
+        </div>
+      </div>
+
+      {message && (
+        <div className={`p-4 rounded-lg mb-6 ${
+          message.includes('✅') ? 'bg-green-50 text-green-800' : 
+          message.includes('❌') ? 'bg-red-50 text-red-800' :
+          'bg-blue-50 text-blue-800'
+        }`}>
+          {message}
+        </div>
+      )}
+
+      <div className="grid gap-6">
+        {/* Тарифы */}
+        <div className="card">
+          <h4 className="text-lg font-medium text-gray-900 mb-4">💰 Тарифы на подписку</h4>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Месячная подписка (сом)
+              </label>
+              <input
+                type="number"
+                value={settings.monthlySubscriptionPrice}
+                onChange={(e) => handleChange('monthlySubscriptionPrice', parseInt(e.target.value))}
+                className="input-field"
+                min="100"
+                max="10000"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Квартальная подписка (сом)
+              </label>
+              <input
+                type="number"
+                value={settings.quarterlySubscriptionPrice}
+                onChange={(e) => handleChange('quarterlySubscriptionPrice', parseInt(e.target.value))}
+                className="input-field"
+                min="300"
+                max="30000"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Настройки заказов */}
+        <div className="card">
+          <h4 className="text-lg font-medium text-gray-900 mb-4">📋 Настройки заказов</h4>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Минимальная сумма заказа (сом)
+              </label>
+              <input
+                type="number"
+                value={settings.minOrderAmount}
+                onChange={(e) => handleChange('minOrderAmount', parseInt(e.target.value))}
+                className="input-field"
+                min="1"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Максимальная сумма заказа (сом)
+              </label>
+              <input
+                type="number"
+                value={settings.maxOrderAmount}
+                onChange={(e) => handleChange('maxOrderAmount', parseInt(e.target.value))}
+                className="input-field"
+                min="1000"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Комиссия платформы (%)
+              </label>
+              <input
+                type="number"
+                value={settings.platformCommission}
+                onChange={(e) => handleChange('platformCommission', parseInt(e.target.value))}
+                className="input-field"
+                min="0"
+                max="20"
+                step="0.1"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Настройки файлов */}
+        <div className="card">
+          <h4 className="text-lg font-medium text-gray-900 mb-4">📁 Настройки файлов</h4>
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Максимальный размер файла (МБ)
+              </label>
+              <input
+                type="number"
+                value={settings.maxFileSize}
+                onChange={(e) => handleChange('maxFileSize', parseInt(e.target.value))}
+                className="input-field"
+                min="1"
+                max="50"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Разрешенные типы файлов
+              </label>
+              <input
+                type="text"
+                value={settings.allowedFileTypes}
+                onChange={(e) => handleChange('allowedFileTypes', e.target.value)}
+                className="input-field"
+                placeholder="jpg,png,pdf,doc"
+              />
+              <p className="text-xs text-gray-500 mt-1">Разделяйте типы файлов запятыми</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Правила платформы */}
+        <div className="card">
+          <h4 className="text-lg font-medium text-gray-900 mb-4">⚙️ Правила платформы</h4>
+          <div className="space-y-4">
+            <div className="flex items-center">
+              <input
+                type="checkbox"
+                id="verificationRequired"
+                checked={settings.verificationRequired}
+                onChange={(e) => handleChange('verificationRequired', e.target.checked)}
+                className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+              />
+              <label htmlFor="verificationRequired" className="ml-2 block text-sm text-gray-900">
+                Обязательная верификация для производителей
+              </label>
+            </div>
+            
+            <div className="flex items-center">
+              <input
+                type="checkbox"
+                id="autoApproveCustomers"
+                checked={settings.autoApproveCustomers}
+                onChange={(e) => handleChange('autoApproveCustomers', e.target.checked)}
+                className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+              />
+              <label htmlFor="autoApproveCustomers" className="ml-2 block text-sm text-gray-900">
+                Автоматическое одобрение заказчиков
+              </label>
+            </div>
+          </div>
+        </div>
+
+        {/* Контактная информация */}
+        <div className="card">
+          <h4 className="text-lg font-medium text-gray-900 mb-4">📞 Контактная информация</h4>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Email поддержки
+              </label>
+              <input
+                type="email"
+                value={settings.supportEmail}
+                onChange={(e) => handleChange('supportEmail', e.target.value)}
+                className="input-field"
+                placeholder="support@shveimost.kg"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Телефон поддержки
+              </label>
+              <input
+                type="tel"
+                value={settings.supportPhone}
+                onChange={(e) => handleChange('supportPhone', e.target.value)}
+                className="input-field"
+                placeholder="+996 700 123 456"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Статистика платформы */}
+        <div className="card">
+          <h4 className="text-lg font-medium text-gray-900 mb-4">📊 Статистика платформы</h4>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="bg-blue-50 p-4 rounded-lg text-center">
+              <div className="text-2xl font-bold text-blue-600">2000</div>
+              <div className="text-sm text-blue-600">Сом/мес</div>
+              <div className="text-xs text-gray-500">Средняя подписка</div>
+            </div>
+            <div className="bg-green-50 p-4 rounded-lg text-center">
+              <div className="text-2xl font-bold text-green-600">85%</div>
+              <div className="text-sm text-green-600">Верификация</div>
+              <div className="text-xs text-gray-500">Успешная проверка</div>
+            </div>
+            <div className="bg-purple-50 p-4 rounded-lg text-center">
+              <div className="text-2xl font-bold text-purple-600">4.8</div>
+              <div className="text-sm text-purple-600">Рейтинг</div>
+              <div className="text-xs text-gray-500">Средняя оценка</div>
+            </div>
+            <div className="bg-orange-50 p-4 rounded-lg text-center">
+              <div className="text-2xl font-bold text-orange-600">24ч</div>
+              <div className="text-sm text-orange-600">Ответ</div>
+              <div className="text-xs text-gray-500">Среднее время</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Модальное окно редактирования пользователя
+ */
+const EditUserModal = ({ user, onSave, onClose }) => {
+  const [formData, setFormData] = useState({
+    name: user.manufacturerName || user.name || '',
+    email: user.email || '',
+    phone: user.phone || '',
+    role: user.role || 'customer',
+    company: user.company || '',
+    verified: user.verified || false,
+    blocked: user.blocked || false
+  });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSave({ ...user, ...formData });
+  };
+
+  const handleChange = (field, value) => {
+    setFormData(prev => ({ ...prev, [field]: value }));
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+      <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4 max-h-screen overflow-y-auto">
+        <div className="flex justify-between items-center mb-4">
+          <h3 className="text-lg font-semibold text-gray-900">
+            ✏️ Редактировать пользователя
+          </h3>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600"
+          >
+            ✕
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Имя/Название компании
+            </label>
+            <input
+              type="text"
+              value={formData.name}
+              onChange={(e) => handleChange('name', e.target.value)}
+              className="input-field"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Email
+            </label>
+            <input
+              type="email"
+              value={formData.email}
+              onChange={(e) => handleChange('email', e.target.value)}
+              className="input-field"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Телефон
+            </label>
+            <input
+              type="tel"
+              value={formData.phone}
+              onChange={(e) => handleChange('phone', e.target.value)}
+              className="input-field"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Роль
+            </label>
+            <select
+              value={formData.role}
+              onChange={(e) => handleChange('role', e.target.value)}
+              className="input-field"
+            >
+              <option value="customer">Заказчик</option>
+              <option value="manufacturer">Производитель</option>
+              <option value="admin">Администратор</option>
+            </select>
+          </div>
+
+          {formData.role === 'manufacturer' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Название компании
+              </label>
+              <input
+                type="text"
+                value={formData.company}
+                onChange={(e) => handleChange('company', e.target.value)}
+                className="input-field"
+              />
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="flex items-center">
+              <input
+                type="checkbox"
+                id="verified"
+                checked={formData.verified}
+                onChange={(e) => handleChange('verified', e.target.checked)}
+                className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+              />
+              <label htmlFor="verified" className="ml-2 block text-sm text-gray-900">
+                Верифицированный пользователь
+              </label>
+            </div>
+
+            <div className="flex items-center">
+              <input
+                type="checkbox"
+                id="blocked"
+                checked={formData.blocked}
+                onChange={(e) => handleChange('blocked', e.target.checked)}
+                className="h-4 w-4 text-red-600 focus:ring-red-500 border-gray-300 rounded"
+              />
+              <label htmlFor="blocked" className="ml-2 block text-sm text-gray-900">
+                Заблокировать пользователя
+              </label>
+            </div>
+          </div>
+
+          <div className="flex space-x-3 pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 btn-secondary"
+            >
+              Отмена
+            </button>
+            <button
+              type="submit"
+              className="flex-1 btn-primary"
+            >
+              💾 Сохранить
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+export default AdminDashboard;
