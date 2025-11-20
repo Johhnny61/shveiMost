@@ -540,7 +540,8 @@ const UsersManagement = () => {
                     </span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {user.createdAt || user.joinedAt}
+                    {(user.createdAt?.toDate ? user.createdAt.toDate().toLocaleDateString('ru-RU') : user.createdAt) || 
+                     (user.joinedAt?.toDate ? user.joinedAt.toDate().toLocaleDateString('ru-RU') : user.joinedAt)}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2">
                     <div className="flex space-x-2">
@@ -748,7 +749,11 @@ const VerificationQueue = () => {
                   <div className="mt-2 space-y-1 text-sm text-gray-500">
                     <p>📧 {verification.email}</p>
                     <p>📱 {verification.phone}</p>
-                    <span className="text-sm text-gray-500">Подано: {verification.submittedAt}</span>
+                    <span className="text-sm text-gray-500">Подано: {
+                      verification.submittedAt?.toDate ? 
+                        verification.submittedAt.toDate().toLocaleString('ru-RU') : 
+                        verification.submittedAt
+                    }</span>
                   </div>
                 </div>
                 
@@ -963,7 +968,11 @@ const SubscriptionsManagement = () => {
                       <p>📅 Период: {request.period === 'month' ? 'Месяц' : 'Квартал'}</p>
                       <p>🏦 Способ оплаты: {request.paymentMethod}</p>
                       <p>📱 Телефон: {request.phone}</p>
-                      <p>🗓️ Подано: {request.submittedAt}</p>
+                      <p>🗓️ Подано: {
+                        request.submittedAt?.toDate ? 
+                          request.submittedAt.toDate().toLocaleString('ru-RU') : 
+                          request.submittedAt
+                      }</p>
                     </div>
                     {request.notes && (
                       <p className="mt-2 text-sm text-gray-600">
@@ -1258,7 +1267,11 @@ const OrdersManagement = () => {
                 <p className="text-gray-600">{order.description}</p>
                 <div className="mt-2 flex items-center space-x-4 text-sm text-gray-500">
                   <span>👤 {order.customerName}</span>
-                  <span>📅 {order.createdAt}</span>
+                  <span>📅 {
+                    order.createdAt?.toDate ? 
+                      order.createdAt.toDate().toLocaleDateString('ru-RU') : 
+                      order.createdAt
+                  }</span>
                   <span>📦 {order.quantity} шт.</span>
                   <span>💰 {order.budget ? `${order.budget} сом` : 'По договоренности'}</span>
                 </div>

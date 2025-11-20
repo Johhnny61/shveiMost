@@ -545,7 +545,11 @@ const MyOrders = ({ canAccess, orders, loading, onRefresh, onOpenChat }) => {
                 <p><strong>Заказчик:</strong> {order.customerName}</p>
                 <p><strong>Количество:</strong> {order.quantity} шт.</p>
                 <p><strong>Срок:</strong> {order.deadline}</p>
-                <p><strong>Создан:</strong> {order.createdAt}</p>
+                <p><strong>Создан:</strong> {
+                  order.createdAt?.toDate ? 
+                    order.createdAt.toDate().toLocaleDateString('ru-RU') : 
+                    order.createdAt
+                }</p>
               </div>
 
               {order.selectedResponse && (
@@ -945,7 +949,11 @@ const Messages = ({ orders, loading, onOpenChat }) => {
                 </span>
               </div>
               <p className="text-sm text-gray-600 mb-1">👤 Заказчик: {order.customerName}</p>
-              <p className="text-sm text-gray-500">📅 Создан: {order.createdAt}</p>
+              <p className="text-sm text-gray-500">📅 Создан: {
+                order.createdAt?.toDate ? 
+                  order.createdAt.toDate().toLocaleDateString('ru-RU') : 
+                  order.createdAt
+              }</p>
             </div>
             <button 
               onClick={(e) => {

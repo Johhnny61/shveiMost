@@ -80,21 +80,25 @@ service cloud.firestore {
     // === ЧАТ СООБЩЕНИЯ (Top-level коллекция) ===
     match /messages/{messageId} {
       // Чтение: участники заказа (заказчик + выбранный производитель) + админ + тестеры
+      // Для прямых чатов (direct_*) разрешаем всем аутентифицированным
       allow read: if isAuthenticated() && (
         isAdmin() ||
         hasRole('tester_customer') ||
         hasRole('tester_manufacturer') ||
+        resource.data.orderId.matches('direct_.*') ||
         (exists(/databases/$(database)/documents/orders/$(resource.data.orderId)) &&
          (get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.customerId == request.auth.uid ||
           get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.selectedManufacturerId == request.auth.uid))
       );
       
       // Создание: участники заказа могут отправлять сообщения + админ + тестеры
+      // Для прямых чатов разрешаем всем аутентифицированным
       allow create: if isAuthenticated() && 
                        request.resource.data.senderId == request.auth.uid &&
                        (isAdmin() ||
                         hasRole('tester_customer') ||
                         hasRole('tester_manufacturer') ||
+                        request.resource.data.orderId.matches('direct_.*') ||
                         (exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
                          (get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.customerId == request.auth.uid ||
                           get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.selectedManufacturerId == request.auth.uid)));

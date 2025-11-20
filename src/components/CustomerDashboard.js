@@ -536,7 +536,11 @@ const ManufacturersList = () => {
                 {manufacturer.hasActiveSubscription && (
                   <span className="text-green-600">💳 Активная подписка</span>
                 )}
-                <span>📅 Зарегистрирован: {manufacturer.createdAt}</span>
+                <span>📅 Зарегистрирован: {
+                  manufacturer.createdAt?.toDate ? 
+                    manufacturer.createdAt.toDate().toLocaleDateString('ru-RU') : 
+                    manufacturer.createdAt
+                }</span>
               </div>
             </div>
             
@@ -598,7 +602,11 @@ const Messages = ({ orders, loading, onOpenChat }) => {
                 </span>
               </div>
               <p className="text-sm text-gray-600 mb-1">👤 Производитель: {order.selectedManufacturerName}</p>
-              <p className="text-sm text-gray-500">📅 Создан: {order.createdAt}</p>
+              <p className="text-sm text-gray-500">📅 Создан: {
+                order.createdAt?.toDate ? 
+                  order.createdAt.toDate().toLocaleDateString('ru-RU') : 
+                  order.createdAt
+              }</p>
             </div>
             <button 
               onClick={(e) => {

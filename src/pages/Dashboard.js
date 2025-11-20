@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import CustomerDashboard from '../components/CustomerDashboard';
 import ManufacturerDashboard from '../components/ManufacturerDashboard';
 import AdminDashboard from '../components/AdminDashboard';
-import ChatNotifications, { ChatNotificationsList } from '../components/ChatNotifications';
+import ChatNotifications from '../components/ChatNotifications';
 
 /**
  * Главная страница приложения после входа в систему
@@ -19,8 +19,6 @@ import ChatNotifications, { ChatNotificationsList } from '../components/ChatNoti
 const Dashboard = () => {
   const { currentUser, userRole, logout } = useAuth();
   const navigate = useNavigate();
-  const [showNotifications, setShowNotifications] = useState(false);
-
   const { confirm } = useDialog();
 
   /**
@@ -93,32 +91,17 @@ const Dashboard = () => {
             </div>
             
             <div className="flex items-center space-x-2 sm:space-x-4">
-              {/* Уведомления о чате (только для заказчиков и производителей) */}
+              {/* Кнопка перехода в мессенджер (только для заказчиков и производителей) */}
               {(userRole === 'customer' || userRole === 'manufacturer' || 
                 userRole === 'tester_customer' || userRole === 'tester_manufacturer') && (
-                <div className="relative">
-                  <button
-                    onClick={() => setShowNotifications(!showNotifications)}
-                    className="relative p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition duration-200"
-                    title="Сообщения"
-                  >
-                    💬
-                    <ChatNotifications />
-                  </button>
-
-                  {/* Dropdown с уведомлениями */}
-                  {showNotifications && (
-                    <div className="absolute right-0 top-12 bg-white border border-gray-200 rounded-lg shadow-lg z-50">
-                      <ChatNotificationsList
-                        onMessageClick={(message) => {
-                          // TODO: Открыть чат с этим заказом
-                          console.log('Открыть чат для сообщения:', message);
-                        }}
-                        onClose={() => setShowNotifications(false)}
-                      />
-                    </div>
-                  )}
-                </div>
+                <button
+                  onClick={() => navigate('/messenger')}
+                  className="relative p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition duration-200"
+                  title="Сообщения"
+                >
+                  💬
+                  <ChatNotifications />
+                </button>
               )}
 
               <span className="hidden md:inline text-xs sm:text-sm text-gray-700 truncate max-w-xs">

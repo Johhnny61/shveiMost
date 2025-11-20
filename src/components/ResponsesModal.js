@@ -140,7 +140,11 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
                           <strong>Срок выполнения:</strong> {response.proposedDeadline}
                         </p>
                         <p className="col-span-full">
-                          <strong>Дата отклика:</strong> {response.submittedAt}
+                          <strong>Дата отклика:</strong> {
+                            response.submittedAt?.toDate ? 
+                              response.submittedAt.toDate().toLocaleString('ru-RU') : 
+                              response.submittedAt
+                          }
                         </p>
                       </div>
 
