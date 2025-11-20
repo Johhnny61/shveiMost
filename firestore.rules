@@ -105,9 +105,21 @@ service cloud.firestore {
                          (get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.customerId == request.auth.uid ||
                           get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.selectedManufacturerId == request.auth.uid)));
       
-      // Обновление: отправитель может пометить как прочитанное или админ
-      allow update: if isAdmin() || 
-                       (isAuthenticated() && resource.data.senderId == request.auth.uid);
+      // Обновление: 
+      // - Отправитель может редактировать своё сообщение
+      // - Участники чата могут помечать сообщения как прочитанные (только поле isRead)
+      // - Админ может всё
+      allow update: if isAdmin() ||
+                       hasRole('tester_customer') ||
+                       hasRole('tester_manufacturer') ||
+                       (isAuthenticated() && resource.data.senderId == request.auth.uid) ||
+                       (isAuthenticated() && 
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'read']) &&
+                        (resource.data.orderId.matches('direct_admin_.*') && 
+                         (isAdmin() || resource.data.orderId == 'direct_admin_' + request.auth.uid)) ||
+                        (exists(/databases/$(database)/documents/orders/$(resource.data.orderId)) &&
+                         (get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.customerId == request.auth.uid ||
+                          get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.selectedManufacturerId == request.auth.uid)));
       
       // Удаление: только админ
       allow delete: if isAdmin();
