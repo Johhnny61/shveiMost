@@ -687,7 +687,7 @@ const VerificationQueue = () => {
     <div>
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-xl font-semibold text-gray-900">
-          Очередь верификации ({verifications.length || mockVerifications.length})
+          Очередь верификации ({verifications.length})
         </h3>
         <div className="text-sm text-gray-500">
           📋 Проверьте документы для одобрения производителей
@@ -789,41 +789,6 @@ const VerificationQueue = () => {
             </div>
           ))
         )}
-
-        {verifications.length === 0 && mockVerifications.map((verification) => (
-          <div key={verification.id} className="card border-l-4 border-l-orange-500">
-            <div className="flex justify-between items-start mb-4">
-              <div>
-                <h4 className="text-lg font-semibold text-gray-900">{verification.manufacturerName}</h4>
-                <p className="text-gray-600">{verification.company}</p>
-                <div className="mt-2 space-y-1 text-sm text-gray-500">
-                  <p>📧 {verification.email}</p>
-                  <p>📱 {verification.phone}</p>
-                  <span className="text-sm text-gray-500">Подано: {verification.submittedAt}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="border-t pt-4">
-              <h5 className="font-medium text-gray-900 mb-3">📄 Документы (демо)</h5>
-              <div className="space-y-2 text-sm">
-                <p>📄 ИНН: {verification.documents.inn}</p>
-                <p>🏛️ Сертификат: {verification.documents.certificate}</p>
-                <p>📸 Фото цеха: {verification.documents.photos.length} файлов</p>
-                <p>💼 Портфолио: {verification.documents.portfolio.length} работ</p>
-              </div>
-              
-              <div className="flex space-x-2 mt-4">
-                <button className="bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-lg">
-                  ❌ Отклонить
-                </button>
-                <button className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg">
-                  ✅ Одобрить
-                </button>
-              </div>
-            </div>
-          </div>
-        ))}
       </div>
     </div>
   );
