@@ -62,7 +62,11 @@ The project directory is structured for modularity, separating components, conte
   - Implemented chatService.js logic to skip order document updates for direct chats (orderId starting with "direct_")
   - Enhanced Firestore security rules for direct_admin_* chats - now restricted to admin and specific participant only (not all authenticated users)
   - Fixed all Firestore Timestamp rendering errors across AdminDashboard, ManufacturerDashboard, CustomerDashboard, ResponsesModal - converted timestamp objects to localized strings using toDate().toLocaleDateString/toLocaleString
+  - Updated Firestore security rules to allow participants to mark messages as read (isRead/read fields) - fixes notification not disappearing issue
+  - Fixed chat list loading logic - now loads all chats with messages for each user role correctly
+  - Fixed lastMessage display - now shows actual message text instead of "Нет сообщений" (supports both 'message' and 'text' fields)
   - Architecture: Direct chats use format "direct_admin_${userId}" as orderId, bypassing order document requirements
+  - **IMPORTANT**: Firestore rules must be manually deployed via Firebase Console for read receipts to work
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage

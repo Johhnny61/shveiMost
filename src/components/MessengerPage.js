@@ -169,7 +169,7 @@ const MessengerPage = () => {
             otherPartyName: currentUser.role === 'admin' 
               ? (lastMsg?.senderName || 'Пользователь')
               : 'Администратор',
-            lastMessage: lastMsg?.text || 'Нет сообщений',
+            lastMessage: lastMsg?.message || lastMsg?.text || 'Нет сообщений',
             lastMessageAt: lastMsg?.timestamp?.toDate() || new Date(),
             unreadCount: unreadCount,
             isDirect: true
@@ -188,7 +188,7 @@ const MessengerPage = () => {
               otherPartyName: isCustomer 
                 ? (order.selectedManufacturerName || 'Производитель')
                 : (order.customerName || 'Заказчик'),
-              lastMessage: lastMsg?.text || 'Нет сообщений',
+              lastMessage: lastMsg?.message || lastMsg?.text || 'Нет сообщений',
               lastMessageAt: lastMsg?.timestamp?.toDate() || new Date(),
               unreadCount: unreadCount,
               status: order.status
