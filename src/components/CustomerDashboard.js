@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { getCustomerOrders, getStatusText, getStatusStyles } from '../services/orderService';
+import { getCustomerOrders, getStatusText, getStatusStyles, updateOrder } from '../services/orderService';
 import CreateOrderForm from './CreateOrderForm';
 import ChatModal from './ChatModal';
+import EditOrderModal from './EditOrderModal';
 
 /**
  * Дашборд для заказчиков (покупателей, продавцов WB)
@@ -19,6 +20,7 @@ const CustomerDashboard = () => {
   const [loading, setLoading] = useState(true);
   const [successMessage, setSuccessMessage] = useState('');
   const [chatModal, setChatModal] = useState({ isOpen: false, order: null });
+  const [editModal, setEditModal] = useState({ isOpen: false, order: null });
 
   // Загружаем заказы при монтировании компонента
   useEffect(() => {
@@ -172,6 +174,19 @@ const CustomerDashboard = () => {
         orderId={chatModal.order?.id}
         orderData={chatModal.order}
       />
+
+      {/* Модальное окно редактирования заказа */}
+      {editModal.isOpen && editModal.order && (
+        <EditOrderModal
+          isOpen={editModal.isOpen}
+          onClose={() => setEditModal({ isOpen: false, order: null })}
+          order={editModal.order}
+          onSuccess={() => {
+            loadOrders();
+            setEditModal({ isOpen: false, order: null });
+          }}
+        />
+      )}
     </div>
   );
 };
@@ -225,8 +240,8 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat }) => {
 
       {orders.map((order) => (
         <div key={order.id} className="card hover:shadow-lg transition duration-200">
-          <div className="flex items-center justify-between">
-            <div className="flex-1">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="flex-1 min-w-0">
               <div className="flex items-center mb-2">
                 <h3 className="text-lg font-semibold text-gray-900 mr-3">{order.title}</h3>
                 {order.priority === 'high' && (
@@ -279,6 +294,15 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat }) => {
                     className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
                   >
                     💬 Открыть чат
+                  </button>
+                )}
+                {/* Показываем кнопку редактирования только для открытых заказов */}
+                {order.status === 'open' && (
+                  <button 
+                    onClick={() => setEditModal({ isOpen: true, order })}
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
+                  >
+                    ✏️ Редактировать
                   </button>
                 )}
                 <button className="btn-primary text-sm">

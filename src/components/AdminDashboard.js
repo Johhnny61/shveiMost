@@ -15,6 +15,7 @@ import {
   getUsersStats
 } from '../services/userService';
 import { getAllOrders } from '../services/orderService';
+import ChatModal from './ChatModal';
 
 /**
  * Административная панель управления платформой ШвейМост
@@ -339,6 +340,7 @@ const UsersManagement = () => {
   const [loading, setLoading] = useState(true);
   const [editingUser, setEditingUser] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [chatModal, setChatModal] = useState({ isOpen: false, user: null });
 
   /**
    * Загружает пользователей при монтировании компонента
@@ -438,24 +440,6 @@ const UsersManagement = () => {
     );
   }
 
-  const mockUsers = [
-    {
-      id: 1,
-      name: 'Швейный цех "Качество"',
-      email: 'quality@sewing.kg',
-      role: 'manufacturer',
-      verified: true,
-      joinedAt: '2024-11-15'
-    },
-    {
-      id: 2,
-      name: 'Магазин "Мода"',
-      email: 'fashion@store.kg',
-      role: 'customer',
-      verified: false,
-      joinedAt: '2024-11-18'
-    }
-  ];
 
   const getRoleBadge = (role) => {
     switch (role) {
@@ -529,7 +513,7 @@ const UsersManagement = () => {
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {filteredUsers.length > 0 ? filteredUsers.map((user) => (
+              {filteredUsers.map((user) => (
                 <tr key={user.id} className="hover:bg-gray-50">
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div>
@@ -568,6 +552,13 @@ const UsersManagement = () => {
                         <option value="admin">Администратор</option>
                       </select>
                       <button
+                        onClick={() => setChatModal({ isOpen: true, user })}
+                        className="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm"
+                        title="Написать пользователю"
+                      >
+                        💬
+                      </button>
+                      <button
                         onClick={() => handleEditUser(user)}
                         className="text-blue-600 hover:text-blue-900 text-sm"
                         title="Редактировать"
@@ -582,37 +573,6 @@ const UsersManagement = () => {
                         🗑️
                       </button>
                     </div>
-                  </td>
-                </tr>
-              )) : mockUsers.map((user) => (
-                <tr key={user.id} className="hover:bg-gray-50">
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <div>
-                      <div className="text-sm font-medium text-gray-900">{user.name}</div>
-                      <div className="text-sm text-gray-500">{user.email}</div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${getRoleColor(user.role)}`}>
-                      {getRoleBadge(user.role)}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                      user.verified 
-                        ? 'bg-green-100 text-green-800' 
-                        : 'bg-yellow-100 text-yellow-800'
-                    }`}>
-                      {user.verified ? '✅ Верифицирован' : '⏳ Не верифицирован'}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {user.joinedAt}
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                    <button className="text-blue-600 hover:text-blue-900 mr-3">
-                      Редактировать
-                    </button>
                   </td>
                 </tr>
               ))}
@@ -635,6 +595,21 @@ const UsersManagement = () => {
            onClose={() => {
              setShowEditModal(false);
              setEditingUser(null);
+           }}
+         />
+       )}
+
+       {/* Чат с пользователем */}
+       {chatModal.isOpen && chatModal.user && (
+         <ChatModal
+           isOpen={chatModal.isOpen}
+           onClose={() => setChatModal({ isOpen: false, user: null })}
+           orderId={`direct_admin_${chatModal.user.id}`}
+           orderData={{
+             title: `Прямое сообщение с ${chatModal.user.manufacturerName || chatModal.user.name || chatModal.user.email}`,
+             customerId: chatModal.user.id,
+             customerName: chatModal.user.manufacturerName || chatModal.user.name || chatModal.user.email,
+             isDirect: true
            }}
          />
        )}
@@ -1102,6 +1077,7 @@ const OrdersManagement = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all');
+  const [chatModal, setChatModal] = useState({ isOpen: false, order: null });
 
   useEffect(() => {
     loadOrders();
@@ -1153,7 +1129,7 @@ const OrdersManagement = () => {
         {orders.map((order) => (
           <div key={order.id} className="card">
             <div className="flex justify-between items-start">
-              <div>
+              <div className="flex-1">
                 <h4 className="text-lg font-semibold text-gray-900">{order.title}</h4>
                 <p className="text-gray-600">{order.description}</p>
                 <div className="mt-2 flex items-center space-x-4 text-sm text-gray-500">
@@ -1164,6 +1140,14 @@ const OrdersManagement = () => {
                 </div>
               </div>
               <div className="flex items-center space-x-2">
+                <button
+                  onClick={() => setChatModal({ isOpen: true, order })}
+                  className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded text-sm flex items-center space-x-1"
+                  title="Написать заказчику"
+                >
+                  <span>💬</span>
+                  <span>Написать</span>
+                </button>
                 <span className={`px-3 py-1 text-xs font-medium rounded-full ${
                   order.status === 'open' ? 'bg-green-100 text-green-800' :
                   order.status === 'in_progress' ? 'bg-blue-100 text-blue-800' :
@@ -1186,6 +1170,16 @@ const OrdersManagement = () => {
           </div>
         )}
       </div>
+
+      {/* Чат с заказчиком */}
+      {chatModal.isOpen && chatModal.order && (
+        <ChatModal
+          isOpen={chatModal.isOpen}
+          onClose={() => setChatModal({ isOpen: false, order: null })}
+          orderId={chatModal.order.id}
+          orderData={chatModal.order}
+        />
+      )}
     </div>
   );
 };

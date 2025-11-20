@@ -79,6 +79,53 @@ export const createOrder = async (customerId, orderData, images = []) => {
 };
 
 /**
+ * Обновляет существующий заказ заказчика
+ * @param {string} orderId - ID заказа
+ * @param {Object} orderData - Обновленные данные заказа
+ * @param {Array} newImages - Массив новых файлов изображений (опционально)
+ * @returns {Promise<void>}
+ */
+export const updateOrder = async (orderId, orderData, newImages = []) => {
+  try {
+    // Загружаем новые изображения если есть
+    const newImageUrls = [];
+    for (const image of newImages) {
+      const imageRef = ref(storage, `orders/${orderData.customerId}/${Date.now()}_${image.name}`);
+      const imageSnapshot = await uploadBytes(imageRef, image);
+      const imageUrl = await getDownloadURL(imageSnapshot.ref);
+      newImageUrls.push(imageUrl);
+    }
+
+    // Обновляем заказ
+    const updateData = {
+      title: orderData.title,
+      category: orderData.category,
+      quantity: parseInt(orderData.quantity),
+      fabric: orderData.fabric || '',
+      description: orderData.description,
+      budget: orderData.budget ? parseInt(orderData.budget) : null,
+      deadline: orderData.deadline,
+      region: orderData.region || '',
+      priority: orderData.priority || 'normal',
+      updatedAt: serverTimestamp()
+    };
+
+    // Добавляем новые изображения к существующим если есть
+    if (newImageUrls.length > 0) {
+      updateData.imageUrls = [...(orderData.existingImages || []), ...newImageUrls];
+    }
+
+    await updateDoc(doc(db, 'orders', orderId), updateData);
+    
+    console.log('✅ Заказ обновлен:', orderId);
+
+  } catch (error) {
+    console.error('❌ Ошибка обновления заказа:', error);
+    throw new Error('Не удалось обновить заказ');
+  }
+};
+
+/**
  * Получает все открытые заказы для ленты производителей
  * @param {Object} filters - Фильтры для поиска
  * @returns {Promise<Array>} Список заказов

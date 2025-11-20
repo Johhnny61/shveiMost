@@ -71,9 +71,9 @@ const Dashboard = () => {
       <header className="bg-white shadow-sm border-b border-gray-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
-            <div className="flex items-center">
-              <h1 className="text-2xl font-bold text-gray-900">🧵 ШвейМост</h1>
-              <span className="ml-4 text-sm text-gray-500">
+            <div className="flex items-center flex-shrink-0">
+              <h1 className="text-lg sm:text-2xl font-bold text-gray-900">🧵 ШвейМост</h1>
+              <span className="hidden sm:inline ml-4 text-xs sm:text-sm text-gray-500">
                 {userRole === 'admin' && '(Администратор)'}
                 {userRole === 'manufacturer' && '(Производитель)'}
                 {userRole === 'customer' && '(Заказчик)'}
@@ -82,7 +82,7 @@ const Dashboard = () => {
               </span>
             </div>
             
-            <div className="flex items-center space-x-4">
+            <div className="flex items-center space-x-2 sm:space-x-4">
               {/* Уведомления о чате (только для заказчиков и производителей) */}
               {(userRole === 'customer' || userRole === 'manufacturer' || 
                 userRole === 'tester_customer' || userRole === 'tester_manufacturer') && (
@@ -111,12 +111,12 @@ const Dashboard = () => {
                 </div>
               )}
 
-              <span className="text-sm text-gray-700">
+              <span className="hidden md:inline text-xs sm:text-sm text-gray-700 truncate max-w-xs">
                 Добро пожаловать, {currentUser?.name || currentUser?.displayName}!
               </span>
               <button
                 onClick={handleLogout}
-                className="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-2 rounded-lg transition duration-200"
+                className="text-xs sm:text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-2 sm:px-3 py-1 sm:py-2 rounded-lg transition duration-200"
               >
                 Выйти
               </button>

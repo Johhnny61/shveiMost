@@ -1,0 +1,375 @@
+import React, { useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { updateOrder } from '../services/orderService';
+
+/**
+ * Компонент модального окна редактирования заказа
+ */
+const EditOrderModal = ({ isOpen, onClose, order, onSuccess }) => {
+  const { currentUser } = useAuth();
+  
+  const [formData, setFormData] = useState({
+    title: order?.title || '',
+    category: order?.category || '',
+    quantity: order?.quantity || '',
+    fabric: order?.fabric || '',
+    description: order?.description || '',
+    budget: order?.budget || '',
+    deadline: order?.deadline || '',
+    region: order?.region || 'Бишкек',
+    priority: order?.priority || 'normal',
+    customerId: order?.customerId || currentUser?.uid,
+    existingImages: order?.imageUrls || []
+  });
+  
+  const [newImages, setNewImages] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  /**
+   * Обработчик изменения полей формы
+   */
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({
+      ...prev,
+      [name]: value
+    }));
+  };
+
+  /**
+   * Обработчик выбора новых изображений
+   */
+  const handleImageSelect = (e) => {
+    const files = Array.from(e.target.files);
+    
+    const totalImages = formData.existingImages.length + files.length;
+    if (totalImages > 5) {
+      setError('Всего можно иметь максимум 5 изображений');
+      return;
+    }
+
+    const validFiles = [];
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) {
+        setError('Можно загружать только изображения');
+        return;
+      }
+      
+      if (file.size > 5 * 1024 * 1024) {
+        setError('Размер изображения не должен превышать 5MB');
+        return;
+      }
+      
+      validFiles.push(file);
+    }
+
+    setNewImages(prev => [...prev, ...validFiles]);
+    setError('');
+  };
+
+  /**
+   * Удаление нового изображения
+   */
+  const removeNewImage = (index) => {
+    setNewImages(prev => prev.filter((_, i) => i !== index));
+  };
+
+  /**
+   * Удаление существующего изображения
+   */
+  const removeExistingImage = (index) => {
+    setFormData(prev => ({
+      ...prev,
+      existingImages: prev.existingImages.filter((_, i) => i !== index)
+    }));
+  };
+
+  /**
+   * Валидация формы
+   */
+  const validateForm = () => {
+    if (!formData.title.trim()) return 'Введите название заказа';
+    if (!formData.category) return 'Выберите категорию';
+    if (!formData.quantity || parseInt(formData.quantity) < 1) return 'Укажите корректное количество';
+    if (!formData.description.trim()) return 'Введите описание заказа';
+    if (!formData.deadline) return 'Укажите срок выполнения';
+    if (new Date(formData.deadline) <= new Date()) return 'Срок выполнения должен быть в будущем';
+    
+    return null;
+  };
+
+  /**
+   * Отправка формы
+   */
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    
+    const validationError = validateForm();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+
+    try {
+      await updateOrder(order.id, formData, newImages);
+      onSuccess && onSuccess();
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Не удалось обновить заказ');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-black bg-opacity-50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center">
+          <h2 className="text-2xl font-bold text-gray-900">✏️ Редактировать заказ</h2>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 text-2xl"
+            disabled={loading}
+          >
+            ×
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          {error && (
+            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+              {error}
+            </div>
+          )}
+
+          {/* Основная информация */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="md:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Название заказа *
+              </label>
+              <input
+                type="text"
+                name="title"
+                value={formData.title}
+                onChange={handleChange}
+                className="input-field"
+                placeholder="Например: Пошив 100 футболок с логотипом"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Категория *
+              </label>
+              <select
+                name="category"
+                value={formData.category}
+                onChange={handleChange}
+                className="input-field"
+                required
+              >
+                <option value="">Выберите категорию</option>
+                <option value="Футболки">Футболки</option>
+                <option value="Толстовки">Толстовки</option>
+                <option value="Платья">Платья</option>
+                <option value="Брюки">Брюки</option>
+                <option value="Куртки">Куртки</option>
+                <option value="Униформа">Униформа</option>
+                <option value="Другое">Другое</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Количество (шт.) *
+              </label>
+              <input
+                type="number"
+                name="quantity"
+                value={formData.quantity}
+                onChange={handleChange}
+                className="input-field"
+                min="1"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Ткань/Материал
+              </label>
+              <input
+                type="text"
+                name="fabric"
+                value={formData.fabric}
+                onChange={handleChange}
+                className="input-field"
+                placeholder="Например: Хлопок, Полиэстер..."
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Бюджет (сом)
+              </label>
+              <input
+                type="number"
+                name="budget"
+                value={formData.budget}
+                onChange={handleChange}
+                className="input-field"
+                min="0"
+                placeholder="Необязательно"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Срок выполнения *
+              </label>
+              <input
+                type="date"
+                name="deadline"
+                value={formData.deadline}
+                onChange={handleChange}
+                className="input-field"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Регион
+              </label>
+              <select
+                name="region"
+                value={formData.region}
+                onChange={handleChange}
+                className="input-field"
+              >
+                <option value="Бишкек">Бишкек</option>
+                <option value="Ош">Ош</option>
+                <option value="Джалал-Абад">Джалал-Абад</option>
+                <option value="Каракол">Каракол</option>
+                <option value="Другой">Другой</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Описание *
+              </label>
+              <textarea
+                name="description"
+                value={formData.description}
+                onChange={handleChange}
+                className="input-field"
+                rows="4"
+                placeholder="Подробно опишите ваш заказ: требования к качеству, особенности пошива, дополнительные пожелания..."
+                required
+              />
+            </div>
+          </div>
+
+          {/* Существующие изображения */}
+          {formData.existingImages.length > 0 && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Текущие изображения
+              </label>
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                {formData.existingImages.map((url, index) => (
+                  <div key={index} className="relative">
+                    <img
+                      src={url}
+                      alt={`Фото ${index + 1}`}
+                      className="w-full h-32 object-cover rounded-lg border border-gray-300"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeExistingImage(index)}
+                      className="absolute top-1 right-1 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center hover:bg-red-600"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Новые изображения */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Добавить изображения (макс. 5 всего)
+            </label>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={handleImageSelect}
+              className="hidden"
+              id="new-images"
+            />
+            <label
+              htmlFor="new-images"
+              className="cursor-pointer inline-flex items-center px-4 py-2 border border-gray-300 rounded-lg shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
+            >
+              📷 Выбрать изображения
+            </label>
+
+            {newImages.length > 0 && (
+              <div className="mt-4 grid grid-cols-2 md:grid-cols-5 gap-4">
+                {newImages.map((file, index) => (
+                  <div key={index} className="relative">
+                    <img
+                      src={URL.createObjectURL(file)}
+                      alt={`Новое фото ${index + 1}`}
+                      className="w-full h-32 object-cover rounded-lg border border-gray-300"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeNewImage(index)}
+                      className="absolute top-1 right-1 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center hover:bg-red-600"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Кнопки */}
+          <div className="flex justify-end space-x-3 pt-4 border-t">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-6 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
+              disabled={loading}
+            >
+              Отмена
+            </button>
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={loading}
+            >
+              {loading ? 'Сохранение...' : '✅ Сохранить изменения'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+export default EditOrderModal;
