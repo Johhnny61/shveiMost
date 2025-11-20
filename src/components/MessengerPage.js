@@ -44,48 +44,133 @@ const MessengerPage = () => {
 
   const loadChats = async () => {
     try {
-      const ordersQuery = query(
-        collection(db, 'orders'),
-        where('customerId', '==', currentUser.uid)
-      );
-      const ordersSnapshot = await getDocs(ordersQuery);
-      
       const chatList = [];
-      ordersSnapshot.forEach(doc => {
-        const data = doc.data();
-        if (data.status === 'in_progress' || data.status === 'completed') {
-          chatList.push({
-            id: doc.id,
-            orderId: doc.id,
-            title: data.title,
-            otherPartyName: data.selectedManufacturerName || 'Производитель',
-            lastMessage: data.lastMessage?.text || 'Нет сообщений',
-            lastMessageAt: data.lastMessageAt?.toDate() || new Date(),
-            unreadCount: data.unreadCount || 0
-          });
-        }
-      });
 
-      const manufacturerQuery = query(
-        collection(db, 'orders'),
-        where('selectedManufacturerId', '==', currentUser.uid)
-      );
-      const manufacturerSnapshot = await getDocs(manufacturerQuery);
-      
-      manufacturerSnapshot.forEach(doc => {
-        const data = doc.data();
-        if (data.status === 'in_progress' || data.status === 'completed') {
+      // Загружаем чаты по заказам (для заказчиков)
+      if (currentUser.role === 'customer' || currentUser.role === 'tester_customer') {
+        const ordersQuery = query(
+          collection(db, 'orders'),
+          where('customerId', '==', currentUser.uid)
+        );
+        const ordersSnapshot = await getDocs(ordersQuery);
+        
+        ordersSnapshot.forEach(doc => {
+          const data = doc.data();
+          if (data.status === 'in_progress' || data.status === 'completed') {
+            chatList.push({
+              id: doc.id,
+              orderId: doc.id,
+              title: data.title,
+              otherPartyName: data.selectedManufacturerName || 'Производитель',
+              lastMessage: data.lastMessage?.text || 'Нет сообщений',
+              lastMessageAt: data.lastMessageAt?.toDate() || new Date(),
+              unreadCount: data.unreadCount || 0
+            });
+          }
+        });
+      }
+
+      // Загружаем чаты по заказам (для производителей)
+      if (currentUser.role === 'manufacturer' || currentUser.role === 'tester_manufacturer') {
+        const manufacturerQuery = query(
+          collection(db, 'orders'),
+          where('selectedManufacturerId', '==', currentUser.uid)
+        );
+        const manufacturerSnapshot = await getDocs(manufacturerQuery);
+        
+        manufacturerSnapshot.forEach(doc => {
+          const data = doc.data();
+          if (data.status === 'in_progress' || data.status === 'completed') {
+            chatList.push({
+              id: doc.id,
+              orderId: doc.id,
+              title: data.title,
+              otherPartyName: data.customerName || 'Заказчик',
+              lastMessage: data.lastMessage?.text || 'Нет сообщений',
+              lastMessageAt: data.lastMessageAt?.toDate() || new Date(),
+              unreadCount: data.unreadCount || 0
+            });
+          }
+        });
+      }
+
+      // Загружаем direct чаты (для всех ролей)
+      const directChatId = currentUser.role === 'admin' 
+        ? null // Админ видит все direct чаты
+        : `direct_admin_${currentUser.uid}`; // Обычные пользователи видят только свой чат с админом
+
+      if (directChatId) {
+        // Для обычных пользователей - загружаем их чат с админом
+        const messagesQuery = query(
+          collection(db, 'messages'),
+          where('orderId', '==', directChatId)
+        );
+        const messagesSnapshot = await getDocs(messagesQuery);
+        
+        if (messagesSnapshot.size > 0) {
+          // Находим последнее сообщение
+          let lastMsg = null;
+          messagesSnapshot.forEach(doc => {
+            const msg = doc.data();
+            if (!lastMsg || msg.timestamp?.toDate() > lastMsg.timestamp?.toDate()) {
+              lastMsg = msg;
+            }
+          });
+
           chatList.push({
-            id: doc.id,
-            orderId: doc.id,
-            title: data.title,
-            otherPartyName: data.customerName || 'Заказчик',
-            lastMessage: data.lastMessage?.text || 'Нет сообщений',
-            lastMessageAt: data.lastMessageAt?.toDate() || new Date(),
-            unreadCount: data.unreadCount || 0
+            id: directChatId,
+            orderId: directChatId,
+            title: '💬 Чат с администратором',
+            otherPartyName: 'Администратор',
+            lastMessage: lastMsg?.text || 'Нет сообщений',
+            lastMessageAt: lastMsg?.timestamp?.toDate() || new Date(),
+            unreadCount: 0, // TODO: реализовать подсчет непрочитанных для direct чатов
+            isDirect: true
           });
         }
-      });
+      } else if (currentUser.role === 'admin') {
+        // Для админа - загружаем все direct чаты
+        const allDirectQuery = query(
+          collection(db, 'messages'),
+          where('orderId', '>=', 'direct_admin_'),
+          where('orderId', '<', 'direct_admin_' + '\uf8ff')
+        );
+        const allDirectSnapshot = await getDocs(allDirectQuery);
+        
+        // Группируем сообщения по orderId
+        const directChatsMap = new Map();
+        allDirectSnapshot.forEach(doc => {
+          const msg = doc.data();
+          const orderId = msg.orderId;
+          
+          if (!directChatsMap.has(orderId)) {
+            directChatsMap.set(orderId, []);
+          }
+          directChatsMap.get(orderId).push(msg);
+        });
+
+        // Создаем чаты для каждого orderId
+        for (const [orderId, msgs] of directChatsMap.entries()) {
+          const userId = orderId.replace('direct_admin_', '');
+          
+          // Находим последнее сообщение
+          const lastMsg = msgs.reduce((latest, msg) => {
+            return (!latest || msg.timestamp?.toDate() > latest.timestamp?.toDate()) ? msg : latest;
+          }, null);
+
+          chatList.push({
+            id: orderId,
+            orderId: orderId,
+            title: `💬 Прямой чат`,
+            otherPartyName: lastMsg?.senderName || 'Пользователь',
+            lastMessage: lastMsg?.text || 'Нет сообщений',
+            lastMessageAt: lastMsg?.timestamp?.toDate() || new Date(),
+            unreadCount: 0,
+            isDirect: true,
+            userId: userId
+          });
+        }
+      }
 
       chatList.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
       setChats(chatList);
