@@ -31,6 +31,8 @@ const ManufacturerDashboard = () => {
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [chatModal, setChatModal] = useState({ isOpen: false, order: null });
   const [showVerificationForm, setShowVerificationForm] = useState(false);
+  const [responseModal, setResponseModal] = useState({ isOpen: false, order: null });
+  const [profileSection, setProfileSection] = useState('info');
   
   // Проверяем статус верификации и подписки
   const isVerified = currentUser?.verified || currentUser?.isVerified || currentUser?.role?.includes('tester');
@@ -203,16 +205,13 @@ const ManufacturerDashboard = () => {
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="border-b border-gray-200 mb-6">
+      {/* Десктопные табы - скрыты на мобильных */}
+      <div className="hidden md:block border-b border-gray-200 mb-6">
         <nav className="-mb-px flex space-x-8">
           {[
-            { id: 'orders', name: 'Лента заказов', icon: '📋' },
+            { id: 'orders', name: 'Заказы', icon: '📋' },
             { id: 'my-orders', name: 'Мои заказы', icon: '🔧' },
-            { id: 'messages', name: 'Сообщения', icon: '💬' },
-            { id: 'profile', name: 'Профиль', icon: '👤' },
-            { id: 'verification', name: 'Верификация', icon: '✅' },
-            { id: 'subscription', name: 'Подписка', icon: '💳' }
+            { id: 'profile', name: 'Профиль', icon: '👤' }
           ].map((tab) => (
             <button
               key={tab.id}
@@ -231,7 +230,7 @@ const ManufacturerDashboard = () => {
       </div>
 
       {/* Tab Content */}
-      <div>
+      <div className="mb-20 md:mb-0">
         {activeTab === 'orders' && (
           <OrdersFeed 
             canAccess={canAccessOrders} 
@@ -239,6 +238,7 @@ const ManufacturerDashboard = () => {
             loading={loadingOrders}
             onRefresh={loadAvailableOrders}
             currentUser={currentUser}
+            onSubmitResponse={(order) => setResponseModal({ isOpen: true, order })}
           />
         )}
         {activeTab === 'my-orders' && (
@@ -250,16 +250,40 @@ const ManufacturerDashboard = () => {
             onOpenChat={(order) => setChatModal({ isOpen: true, order })}
           />
         )}
-        {activeTab === 'messages' && (
-          <Messages 
-            orders={myOrders}
-            loading={loadingOrders}
-            onOpenChat={(order) => setChatModal({ isOpen: true, order })}
+        {activeTab === 'profile' && (
+          <ManufacturerProfile 
+            profileSection={profileSection}
+            setProfileSection={setProfileSection}
+            isVerified={isVerified}
+            hasActiveSubscription={hasActiveSubscription}
+            setShowVerificationForm={setShowVerificationForm}
+            setShowPaymentModal={setShowPaymentModal}
           />
         )}
-        {activeTab === 'profile' && <Profile />}
-        {activeTab === 'verification' && <Verification setShowVerificationForm={setShowVerificationForm} />}
-        {activeTab === 'subscription' && <SubscriptionTab setShowVerificationForm={setShowVerificationForm} />}
+      </div>
+
+      {/* Мобильный нижний навбар */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-50">
+        <nav className="flex justify-around">
+          {[
+            { id: 'orders', name: 'Заказы', icon: '📋' },
+            { id: 'my-orders', name: 'Мои заказы', icon: '🔧' },
+            { id: 'profile', name: 'Профиль', icon: '👤' }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`${
+                activeTab === tab.id
+                  ? 'text-blue-600'
+                  : 'text-gray-500'
+              } flex-1 flex flex-col items-center py-2 px-1 transition duration-200`}
+            >
+              <span className="text-2xl mb-1">{tab.icon}</span>
+              <span className="text-xs font-medium">{tab.name}</span>
+            </button>
+          ))}
+        </nav>
       </div>
 
       {/* Модальное окно чата */}
@@ -1065,6 +1089,166 @@ const ResponseModal = ({ order, currentUser, onClose, onSuccess }) => {
           </form>
         </div>
       </div>
+    </div>
+  );
+};
+
+/**
+ * Компонент профиля производителя
+ * Включает управление верификацией, подпиской и информацией о компании
+ */
+const ManufacturerProfile = ({ 
+  profileSection, 
+  setProfileSection, 
+  isVerified, 
+  hasActiveSubscription,
+  setShowVerificationForm,
+  setShowPaymentModal
+}) => {
+  const { currentUser, logout } = useAuth();
+
+  return (
+    <div className="max-w-4xl mx-auto">
+      {/* Подразделы профиля */}
+      <div className="flex gap-2 mb-6 overflow-x-auto border-b border-gray-200">
+        {[
+          { id: 'info', name: 'Информация', icon: '📋' },
+          { id: 'verification', name: 'Верификация', icon: '✅' },
+          { id: 'subscription', name: 'Подписка', icon: '💳' }
+        ].map((section) => (
+          <button
+            key={section.id}
+            onClick={() => setProfileSection(section.id)}
+            className={`${
+              profileSection === section.id
+                ? 'border-blue-500 text-blue-600'
+                : 'border-transparent text-gray-500 hover:text-gray-700'
+            } whitespace-nowrap py-2 px-4 border-b-2 font-medium text-sm flex items-center transition duration-200`}
+          >
+            <span className="mr-2">{section.icon}</span>
+            {section.name}
+          </button>
+        ))}
+      </div>
+
+      {/* Информация */}
+      {profileSection === 'info' && (
+        <div className="card">
+          <h2 className="text-2xl font-bold text-gray-900 mb-6">Информация о компании</h2>
+          
+          <div className="space-y-4">
+            <div>
+              <label className="text-sm font-medium text-gray-600">Название компании</label>
+              <p className="text-lg text-gray-900">{currentUser?.company || 'Не указано'}</p>
+            </div>
+            
+            <div>
+              <label className="text-sm font-medium text-gray-600">Email</label>
+              <p className="text-lg text-gray-900">{currentUser?.email}</p>
+            </div>
+            
+            <div>
+              <label className="text-sm font-medium text-gray-600">Статус верификации</label>
+              <p className="text-lg">
+                {isVerified ? (
+                  <span className="text-green-600">✅ Верифицирован</span>
+                ) : (
+                  <span className="text-yellow-600">⏳ Не верифицирован</span>
+                )}
+              </p>
+            </div>
+
+            <div>
+              <label className="text-sm font-medium text-gray-600">Статус подписки</label>
+              <p className="text-lg">
+                {hasActiveSubscription ? (
+                  <span className="text-green-600">✅ Активна</span>
+                ) : (
+                  <span className="text-red-600">❌ Неактивна</span>
+                )}
+              </p>
+            </div>
+            
+            <div className="pt-4 border-t border-gray-200">
+              <button
+                onClick={logout}
+                className="w-full bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
+              >
+                🚪 Выйти из аккаунта
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Верификация */}
+      {profileSection === 'verification' && (
+        <div className="card">
+          <h2 className="text-2xl font-bold text-gray-900 mb-6">Верификация</h2>
+          
+          {isVerified ? (
+            <div className="bg-green-50 border border-green-200 rounded-lg p-6 text-center">
+              <div className="text-5xl mb-4">✅</div>
+              <h3 className="text-xl font-bold text-green-800 mb-2">Вы верифицированы!</h3>
+              <p className="text-green-700">Ваша компания прошла проверку и получила статус верифицированного производителя</p>
+            </div>
+          ) : (
+            <div>
+              <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 mb-6">
+                <h3 className="text-lg font-medium text-yellow-800 mb-2">Требуется верификация</h3>
+                <p className="text-yellow-700">
+                  Для доступа к заказам необходимо пройти верификацию. Загрузите документы компании и портфолио работ.
+                </p>
+              </div>
+              
+              <button
+                onClick={() => setShowVerificationForm(true)}
+                className="w-full btn-primary text-lg py-3"
+              >
+                ✅ Подать заявку на верификацию
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Подписка */}
+      {profileSection === 'subscription' && (
+        <div className="card">
+          <h2 className="text-2xl font-bold text-gray-900 mb-6">Подписка</h2>
+          
+          {!isVerified ? (
+            <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6">
+              <h3 className="text-lg font-medium text-yellow-800 mb-2">Сначала пройдите верификацию</h3>
+              <p className="text-yellow-700">
+                Оплата подписки доступна только после успешной верификации компании
+              </p>
+            </div>
+          ) : hasActiveSubscription ? (
+            <div className="bg-green-50 border border-green-200 rounded-lg p-6 text-center">
+              <div className="text-5xl mb-4">💳</div>
+              <h3 className="text-xl font-bold text-green-800 mb-2">Подписка активна!</h3>
+              <p className="text-green-700">У вас есть доступ ко всем заказам на платформе</p>
+            </div>
+          ) : (
+            <div>
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-6">
+                <h3 className="text-lg font-medium text-blue-800 mb-2">Требуется оплата подписки</h3>
+                <p className="text-blue-700">
+                  Для доступа к заказам необходимо оплатить подписку. Выберите подходящий тариф.
+                </p>
+              </div>
+              
+              <button
+                onClick={() => setShowPaymentModal(true)}
+                className="w-full btn-primary text-lg py-3"
+              >
+                💳 Оплатить подписку
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
