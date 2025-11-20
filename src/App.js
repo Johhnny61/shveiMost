@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { DialogProvider } from './contexts/DialogContext';
 
 // Импорт основных страниц приложения
 import Login from './pages/Login';
@@ -12,18 +13,20 @@ import InitSetup from './components/InitSetup';
 /**
  * Главный компонент приложения ШвейМост
  * Настраивает провайдер аутентификации и маршрутизацию
- * Структура: AuthProvider -> Router -> Routes
+ * Структура: AuthProvider -> DialogProvider -> Router -> Routes
  */
 function App() {
   return (
     <AuthProvider>
-      <Router>
+      <DialogProvider>
+        <Router>
         <div className="min-h-screen bg-gray-50">
           <AppRoutes />
           {/* Компонент инициализации - УДАЛИТЬ В ПРОДАКШЕНЕ! */}
           <InitSetup />
         </div>
       </Router>
+      </DialogProvider>
     </AuthProvider>
   );
 }

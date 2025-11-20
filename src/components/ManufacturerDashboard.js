@@ -417,24 +417,17 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
         </div>
       ))}
 
-      {/* Модальное окно отклика - TODO: создать компонент */}
+      {/* Модальное окно отклика */}
       {showResponseModal && selectedOrder && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white p-6 rounded-lg max-w-md w-full mx-4">
-            <h3 className="text-lg font-semibold mb-4">
-              Отклик на заказ: {selectedOrder.title}
-            </h3>
-            <p className="text-gray-600 mb-4">
-              Функция отклика будет реализована в следующей версии
-            </p>
-            <button 
-              onClick={() => setShowResponseModal(false)}
-              className="btn-primary w-full"
-            >
-              Закрыть
-            </button>
-          </div>
-        </div>
+        <ResponseModal
+          order={selectedOrder}
+          currentUser={currentUser}
+          onClose={() => setShowResponseModal(false)}
+          onSuccess={() => {
+            setShowResponseModal(false);
+            onRefresh();
+          }}
+        />
       )}
     </div>
   );
@@ -924,6 +917,154 @@ const Messages = ({ orders, loading, onOpenChat }) => {
           </div>
         </div>
       ))}
+    </div>
+  );
+};
+
+/**
+ * Компонент модального окна для отправки отклика на заказ
+ */
+const ResponseModal = ({ order, currentUser, onClose, onSuccess }) => {
+  const [formData, setFormData] = useState({
+    proposedPrice: order.budget || '',
+    proposedDeadline: order.deadline || '',
+    message: ''
+  });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+
+    if (!formData.proposedPrice || !formData.proposedDeadline) {
+      setError('Пожалуйста, заполните все обязательные поля');
+      return;
+    }
+
+    try {
+      setLoading(true);
+
+      await submitOrderResponse(order.id, currentUser.uid, {
+        manufacturerName: currentUser.displayName || currentUser.email,
+        company: currentUser.company || currentUser.displayName || currentUser.email,
+        proposedPrice: formData.proposedPrice,
+        proposedDeadline: formData.proposedDeadline,
+        message: formData.message
+      });
+
+      onSuccess();
+
+    } catch (err) {
+      console.error('Ошибка отправки отклика:', err);
+      setError('Не удалось отправить отклик. Попробуйте еще раз.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4">
+          <div className="flex justify-between items-center">
+            <h3 className="text-xl font-semibold text-gray-900">
+              Отклик на заказ
+            </h3>
+            <button
+              onClick={onClose}
+              className="text-gray-400 hover:text-gray-600 text-2xl"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+
+        <div className="px-6 py-4">
+          {/* Информация о заказе */}
+          <div className="bg-gray-50 rounded-lg p-4 mb-6">
+            <h4 className="font-semibold text-gray-900 mb-2">{order.title}</h4>
+            <div className="grid grid-cols-2 gap-3 text-sm text-gray-600">
+              <p><strong>Заказчик:</strong> {order.customerName}</p>
+              <p><strong>Количество:</strong> {order.quantity} шт.</p>
+              {order.budget && (
+                <p><strong>Бюджет:</strong> {order.budget.toLocaleString()} сом</p>
+              )}
+              <p><strong>Срок:</strong> {order.deadline}</p>
+            </div>
+            <p className="mt-3 text-sm text-gray-700">{order.description}</p>
+          </div>
+
+          {/* Форма отклика */}
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Предлагаемая стоимость * (сом)
+              </label>
+              <input
+                type="number"
+                required
+                min="0"
+                value={formData.proposedPrice}
+                onChange={(e) => setFormData({ ...formData, proposedPrice: e.target.value })}
+                className="input-field"
+                placeholder="Введите вашу цену"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Предлагаемый срок *
+              </label>
+              <input
+                type="date"
+                required
+                min={new Date().toISOString().split('T')[0]}
+                value={formData.proposedDeadline}
+                onChange={(e) => setFormData({ ...formData, proposedDeadline: e.target.value })}
+                className="input-field"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Комментарий (опционально)
+              </label>
+              <textarea
+                rows="4"
+                value={formData.message}
+                onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                className="input-field"
+                placeholder="Расскажите о своем опыте, возможностях и почему вы подходите для этого заказа..."
+              />
+            </div>
+
+            {error && (
+              <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
+                {error}
+              </div>
+            )}
+
+            <div className="flex gap-3 pt-4">
+              <button
+                type="button"
+                onClick={onClose}
+                className="btn-secondary flex-1"
+                disabled={loading}
+              >
+                Отмена
+              </button>
+              <button
+                type="submit"
+                className="btn-primary flex-1"
+                disabled={loading}
+              >
+                {loading ? 'Отправка...' : '📝 Отправить отклик'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
     </div>
   );
 };

@@ -729,42 +729,47 @@ const VerificationQueue = () => {
               <div className="border-t pt-4">
                 <h5 className="font-medium text-gray-900 mb-3">📄 Документы для проверки</h5>
                 
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {verification.documents?.innUrl && (
-                    <button 
-                      onClick={() => viewDocument(verification.documents.innUrl)}
-                      className="btn-secondary text-sm"
-                    >
-                      📄 ИНН
-                    </button>
-                  )}
-                  {verification.documents?.certificateUrl && (
-                    <button 
-                      onClick={() => viewDocument(verification.documents.certificateUrl)}
-                      className="btn-secondary text-sm"
-                    >
-                      🏛️ Сертификат
-                    </button>
-                  )}
+                <div className="space-y-3 mt-4">
+                  {/* Документы - кнопки */}
+                  <div className="flex flex-wrap gap-2">
+                    {verification.documents?.innUrl && (
+                      <button 
+                        onClick={() => viewDocument(verification.documents.innUrl)}
+                        className="btn-secondary text-sm"
+                      >
+                        📄 ИНН
+                      </button>
+                    )}
+                    {verification.documents?.certificateUrl && (
+                      <button 
+                        onClick={() => viewDocument(verification.documents.certificateUrl)}
+                        className="btn-secondary text-sm"
+                      >
+                        🏛️ Сертификат
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Фотографии цеха - раскрываемая секция */}
                   {verification.documents?.photoUrls?.length > 0 && (
-                    <button 
-                      onClick={() => viewDocument(verification.documents.photoUrls[0])}
-                      className="btn-secondary text-sm"
-                    >
-                      📸 Фото цеха ({verification.documents.photoUrls.length})
-                    </button>
+                    <ImageGallerySection
+                      title="📸 Фотографии производства"
+                      images={verification.documents.photoUrls}
+                      count={verification.documents.photoUrls.length}
+                    />
                   )}
+
+                  {/* Портфолио - раскрываемая секция */}
                   {verification.documents?.portfolioUrls?.length > 0 && (
-                    <button 
-                      onClick={() => viewDocument(verification.documents.portfolioUrls[0])}
-                      className="btn-secondary text-sm"
-                    >
-                      👁️ Портфолио ({verification.documents.portfolioUrls.length})
-                    </button>
+                    <ImageGallerySection
+                      title="💼 Портфолио работ"
+                      images={verification.documents.portfolioUrls}
+                      count={verification.documents.portfolioUrls.length}
+                    />
                   )}
                 </div>
                 
-                <div className="flex space-x-2 mt-4">
+                <div className="flex space-x-2 mt-6">
                   <button 
                     onClick={() => handleReject(verification)}
                     disabled={processing === verification.id}
@@ -1621,6 +1626,81 @@ const EditUserModal = ({ user, onSave, onClose }) => {
           </div>
         </form>
       </div>
+    </div>
+  );
+};
+
+/**
+ * Компонент раскрываемой секции с галереей изображений
+ * Используется для отображения фотографий цеха и портфолио
+ */
+const ImageGallerySection = ({ title, images, count }) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [selectedImage, setSelectedImage] = useState(null);
+
+  return (
+    <div className="border rounded-lg overflow-hidden">
+      {/* Заголовок секции (кликабельный) */}
+      <button
+        onClick={() => setIsExpanded(!isExpanded)}
+        className="w-full px-4 py-3 bg-gray-50 hover:bg-gray-100 transition-colors flex items-center justify-between text-left"
+      >
+        <span className="font-medium text-gray-900">
+          {title} ({count})
+        </span>
+        <span className="text-gray-500 text-xl">
+          {isExpanded ? '▼' : '▶'}
+        </span>
+      </button>
+
+      {/* Галерея изображений (раскрываемая) */}
+      {isExpanded && (
+        <div className="p-4 bg-white">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            {images.map((imageUrl, index) => (
+              <div
+                key={index}
+                className="relative aspect-square rounded-lg overflow-hidden border border-gray-200 hover:border-blue-500 transition-colors cursor-pointer group"
+                onClick={() => setSelectedImage(imageUrl)}
+              >
+                <img
+                  src={imageUrl}
+                  alt={`${title} ${index + 1}`}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                />
+                <div className="absolute inset-0 bg-black bg-opacity-0 group-hover:bg-opacity-20 transition-opacity flex items-center justify-center">
+                  <span className="text-white opacity-0 group-hover:opacity-100 text-2xl">
+                    👁️
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Модальное окно просмотра изображения */}
+      {selectedImage && (
+        <div
+          className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4"
+          onClick={() => setSelectedImage(null)}
+        >
+          <div className="relative max-w-4xl max-h-[90vh]">
+            <button
+              onClick={() => setSelectedImage(null)}
+              className="absolute -top-10 right-0 text-white text-3xl hover:text-gray-300"
+            >
+              ×
+            </button>
+            <img
+              src={selectedImage}
+              alt="Полноразмерное изображение"
+              className="max-w-full max-h-[90vh] object-contain rounded-lg"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

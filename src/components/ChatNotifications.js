@@ -16,12 +16,11 @@ const ChatNotifications = ({ className = '' }) => {
   useEffect(() => {
     if (!currentUser?.uid) return;
 
-    // Подписываемся на непрочитанные сообщения
-    // Фильтрация по senderId происходит на клиенте чтобы избежать сложного индекса
+    // Упрощенный запрос без orderBy для избежания составных индексов
+    // Фильтрация и сортировка на клиенте
     const q = query(
       collection(db, 'messages'),
-      where('isRead', '==', false),
-      orderBy('timestamp', 'desc')
+      where('isRead', '==', false)
     );
 
     const unsubscribe = onSnapshot(q, (querySnapshot) => {
@@ -33,10 +32,14 @@ const ChatNotifications = ({ className = '' }) => {
           messages.push({
             id: doc.id,
             ...data,
-            timestamp: data.timestamp?.toDate() || new Date()
+            timestamp: data.timestamp?.toDate() || new Date(),
+            timestampMs: data.timestamp?.toDate()?.getTime() || 0
           });
         }
       });
+
+      // Сортируем на клиенте по времени (новые первыми)
+      messages.sort((a, b) => b.timestampMs - a.timestampMs);
 
       setRecentMessages(messages);
       setUnreadCount(messages.length);
@@ -71,12 +74,11 @@ export const ChatNotificationsList = ({ onMessageClick, onClose }) => {
   useEffect(() => {
     if (!currentUser?.uid) return;
 
-    // Подписываемся на непрочитанные сообщения
-    // Фильтрация по senderId происходит на клиенте чтобы избежать сложного индекса
+    // Упрощенный запрос без orderBy для избежания составных индексов
+    // Фильтрация и сортировка на клиенте
     const q = query(
       collection(db, 'messages'),
-      where('isRead', '==', false),
-      orderBy('timestamp', 'desc')
+      where('isRead', '==', false)
     );
 
     const unsubscribe = onSnapshot(q, (querySnapshot) => {
@@ -89,10 +91,14 @@ export const ChatNotificationsList = ({ onMessageClick, onClose }) => {
             id: doc.id,
             ...data,
             timestamp: data.timestamp?.toDate() || new Date(),
+            timestampMs: data.timestamp?.toDate()?.getTime() || 0,
             timeString: data.timestamp?.toDate()?.toLocaleString('ru-RU') || 'Только что'
           });
         }
       });
+
+      // Сортируем на клиенте по времени (новые первыми)
+      messages.sort((a, b) => b.timestampMs - a.timestampMs);
 
       setRecentMessages(messages.slice(0, 10)); // Показываем только последние 10
       setLoading(false);
