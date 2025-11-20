@@ -10,6 +10,7 @@ import {
   orderBy, 
   serverTimestamp,
   arrayUnion,
+  arrayRemove,
   limit
 } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -122,6 +123,49 @@ export const updateOrder = async (orderId, orderData, newImages = []) => {
   } catch (error) {
     console.error('❌ Ошибка обновления заказа:', error);
     throw new Error('Не удалось обновить заказ');
+  }
+};
+
+/**
+ * Принимает отклик производителя на заказ
+ * @param {string} orderId - ID заказа
+ * @param {Object} response - Объект отклика производителя
+ * @returns {Promise<void>}
+ */
+export const acceptResponse = async (orderId, response) => {
+  try {
+    await updateDoc(doc(db, 'orders', orderId), {
+      selectedManufacturerId: response.manufacturerId,
+      selectedManufacturerName: response.manufacturerName,
+      selectedResponse: response,
+      status: 'in_progress',
+      updatedAt: serverTimestamp()
+    });
+
+    console.log('✅ Отклик принят:', orderId);
+  } catch (error) {
+    console.error('❌ Ошибка принятия отклика:', error);
+    throw new Error('Не удалось принять отклик');
+  }
+};
+
+/**
+ * Отклоняет отклик производителя
+ * @param {string} orderId - ID заказа
+ * @param {Object} response - Объект отклика для удаления
+ * @returns {Promise<void>}
+ */
+export const rejectResponse = async (orderId, response) => {
+  try {
+    await updateDoc(doc(db, 'orders', orderId), {
+      responses: arrayRemove(response),
+      updatedAt: serverTimestamp()
+    });
+
+    console.log('✅ Отклик отклонен:', orderId);
+  } catch (error) {
+    console.error('❌ Ошибка отклонения отклика:', error);
+    throw new Error('Не удалось отклонить отклик');
   }
 };
 

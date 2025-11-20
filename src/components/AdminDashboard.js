@@ -104,6 +104,7 @@ const AdminDashboard = () => {
               { id: 'verification', name: 'Верификация', icon: '✅' },
               { id: 'subscriptions', name: 'Подписки', icon: '💳' },
               { id: 'orders', name: 'Заказы', icon: '📋' },
+              { id: 'messages', name: 'Сообщения', icon: '💬' },
               { id: 'settings', name: 'Настройки', icon: '⚙️' }
             ].map((tab) => (
               <button
@@ -129,6 +130,7 @@ const AdminDashboard = () => {
           {activeTab === 'verification' && <VerificationQueue />}
           {activeTab === 'subscriptions' && <SubscriptionsManagement />}
           {activeTab === 'orders' && <OrdersManagement />}
+          {activeTab === 'messages' && <AdminMessages />}
           {activeTab === 'settings' && <PlatformSettings />}
         </div>
       </div>
@@ -1065,6 +1067,128 @@ const SubscriptionsManagement = () => {
             Заявки на подписку будут отображаться здесь
           </p>
         </div>
+      )}
+    </div>
+  );
+};
+
+/**
+ * Компонент сообщений для админа
+ * Показывает список всех пользователей для возможности написать им
+ */
+const AdminMessages = () => {
+  const { currentUser } = useAuth();
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [chatModal, setChatModal] = useState({ isOpen: false, user: null });
+  const [searchTerm, setSearchTerm] = useState('');
+
+  useEffect(() => {
+    loadUsers();
+  }, []);
+
+  const loadUsers = async () => {
+    try {
+      setLoading(true);
+      const usersList = await getAllUsers('all');
+      setUsers(usersList.filter(u => u.id !== currentUser.uid));
+    } catch (error) {
+      console.error('❌ Ошибка загрузки пользователей:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const openChatWithUser = (user) => {
+    setChatModal({ isOpen: true, user });
+  };
+
+  const filteredUsers = users.filter(user => 
+    user.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    user.email?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    user.company?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="text-center">
+          <div className="w-8 h-8 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-600">Загрузка пользователей...</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div className="flex justify-between items-center mb-6">
+        <h3 className="text-xl font-semibold text-gray-900">Сообщения</h3>
+        <input
+          type="text"
+          placeholder="Поиск пользователей..."
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          className="input-field w-64"
+        />
+      </div>
+
+      {filteredUsers.length === 0 ? (
+        <div className="text-center py-12">
+          <div className="text-6xl mb-4">💬</div>
+          <h3 className="text-xl font-semibold text-gray-800 mb-2">Пользователи не найдены</h3>
+          <p className="text-gray-600">Попробуйте изменить параметры поиска</p>
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          {filteredUsers.map((user) => (
+            <div key={user.id} className="card hover:shadow-lg transition duration-200">
+              <div className="flex justify-between items-center">
+                <div className="flex-1">
+                  <h4 className="text-lg font-semibold text-gray-900">
+                    {user.name || user.displayName || 'Без имени'}
+                  </h4>
+                  <p className="text-sm text-gray-600">{user.email}</p>
+                  {user.company && (
+                    <p className="text-sm text-gray-500">🏢 {user.company}</p>
+                  )}
+                  <div className="mt-2 flex items-center space-x-4 text-xs text-gray-500">
+                    <span>
+                      Роль:{' '}
+                      {user.role === 'admin' && 'Администратор'}
+                      {user.role === 'manufacturer' && 'Производитель'}
+                      {user.role === 'customer' && 'Заказчик'}
+                      {user.role === 'tester_manufacturer' && 'Тестер (Производитель)'}
+                      {user.role === 'tester_customer' && 'Тестер (Заказчик)'}
+                    </span>
+                    {user.verified && <span className="text-green-600">✅ Верифицирован</span>}
+                  </div>
+                </div>
+                <button
+                  onClick={() => openChatWithUser(user)}
+                  className="btn-primary"
+                >
+                  💬 Написать
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Chat Modal */}
+      {chatModal.isOpen && chatModal.user && (
+        <ChatModal
+          isOpen={chatModal.isOpen}
+          onClose={() => setChatModal({ isOpen: false, user: null })}
+          orderId={`direct_admin_${chatModal.user.id}`}
+          orderData={{
+            id: `direct_admin_${chatModal.user.id}`,
+            title: `Переписка с ${chatModal.user.name || chatModal.user.email}`,
+            customerId: chatModal.user.id,
+            customerName: chatModal.user.name || chatModal.user.email
+          }}
+        />
       )}
     </div>
   );

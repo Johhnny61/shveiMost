@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { useDialog } from '../contexts/DialogContext';
 import { useNavigate } from 'react-router-dom';
 
 // Импорт специализированных дашбордов для каждой роли
@@ -20,11 +21,20 @@ const Dashboard = () => {
   const navigate = useNavigate();
   const [showNotifications, setShowNotifications] = useState(false);
 
+  const { confirm } = useDialog();
+
   /**
    * Обработчик выхода из системы
    * Очищает данные аутентификации и перенаправляет на страницу входа
    */
   const handleLogout = async () => {
+    const confirmed = await confirm(
+      'Вы уверены, что хотите выйти из аккаунта?',
+      'Подтверждение выхода'
+    );
+    
+    if (!confirmed) return;
+    
     try {
       await logout();
       navigate('/login');

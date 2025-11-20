@@ -37,6 +37,14 @@ The project directory is structured for modularity, separating components, conte
 - Fixed Firestore composite index errors in ChatNotifications.js
 - Fixed ResponseModal to use currentUser.displayName/email fallbacks
 - Fixed DialogContext stale state closures with functional updates
+- Added EditOrderModal for customers to edit open orders (title, description, quantity, budget, deadline, images)
+- Created ResponsesModal for customers to view, accept, or reject manufacturer responses to their orders
+- Added admin Messages tab - admins can now message any user directly
+- Implemented service-layer functions (acceptResponse, rejectResponse) in orderService for better code organization
+- Enhanced mobile responsiveness across Dashboard header and order cards
+- Added logout confirmation dialog using DialogContext
+- Added loading animation to login button
+- Connected Manufacturers tab buttons - loads real verified manufacturers, allows direct messaging
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage

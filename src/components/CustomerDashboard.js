@@ -4,6 +4,7 @@ import { getCustomerOrders, getStatusText, getStatusStyles, updateOrder } from '
 import CreateOrderForm from './CreateOrderForm';
 import ChatModal from './ChatModal';
 import EditOrderModal from './EditOrderModal';
+import ResponsesModal from './ResponsesModal';
 
 /**
  * Дашборд для заказчиков (покупателей, продавцов WB)
@@ -21,6 +22,7 @@ const CustomerDashboard = () => {
   const [successMessage, setSuccessMessage] = useState('');
   const [chatModal, setChatModal] = useState({ isOpen: false, order: null });
   const [editModal, setEditModal] = useState({ isOpen: false, order: null });
+  const [responsesModal, setResponsesModal] = useState({ isOpen: false, order: null });
 
   // Загружаем заказы при монтировании компонента
   useEffect(() => {
@@ -144,6 +146,8 @@ const CustomerDashboard = () => {
             loading={loading} 
             onRefresh={loadOrders}
             onOpenChat={(order) => setChatModal({ isOpen: true, order })}
+            onEditOrder={(order) => setEditModal({ isOpen: true, order })}
+            onViewResponses={(order) => setResponsesModal({ isOpen: true, order })}
           />
         )}
         {activeTab === 'messages' && (
@@ -187,6 +191,23 @@ const CustomerDashboard = () => {
           }}
         />
       )}
+
+      {/* Модальное окно просмотра откликов */}
+      {responsesModal.isOpen && responsesModal.order && (
+        <ResponsesModal
+          isOpen={responsesModal.isOpen}
+          onClose={() => setResponsesModal({ isOpen: false, order: null })}
+          order={responsesModal.order}
+          onSuccess={() => {
+            loadOrders();
+            setResponsesModal({ isOpen: false, order: null });
+          }}
+          onOpenChat={(order) => {
+            setResponsesModal({ isOpen: false, order: null });
+            setChatModal({ isOpen: true, order });
+          }}
+        />
+      )}
     </div>
   );
 };
@@ -200,7 +221,7 @@ const CustomerDashboard = () => {
  * @param {Function} onRefresh - Функция обновления списка
  * @param {Function} onOpenChat - Функция открытия чата
  */
-const OrdersList = ({ orders, loading, onRefresh, onOpenChat }) => {
+const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onViewResponses }) => {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -242,16 +263,16 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat }) => {
         <div key={order.id} className="card hover:shadow-lg transition duration-200">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="flex-1 min-w-0">
-              <div className="flex items-center mb-2">
-                <h3 className="text-lg font-semibold text-gray-900 mr-3">{order.title}</h3>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <h3 className="text-base sm:text-lg font-semibold text-gray-900">{order.title}</h3>
                 {order.priority === 'high' && (
-                  <span className="px-2 py-1 bg-red-100 text-red-600 text-xs rounded-full">
+                  <span className="px-2 py-1 bg-red-100 text-red-600 text-xs rounded-full whitespace-nowrap">
                     ⚡ Срочно
                   </span>
                 )}
               </div>
               
-              <div className="grid grid-cols-2 gap-4 text-sm text-gray-600 mb-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-4 text-xs sm:text-sm text-gray-600 mb-2">
                 <p><strong>Количество:</strong> {order.quantity} шт.</p>
                 <p><strong>Категория:</strong> {order.category}</p>
                 <p><strong>Регион:</strong> {order.region}</p>
@@ -259,12 +280,12 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat }) => {
               </div>
 
               {order.selectedManufacturerName && (
-                <p className="text-gray-600 mb-2">
+                <p className="text-xs sm:text-sm text-gray-600 mb-2">
                   <strong>Производитель:</strong> {order.selectedManufacturerName}
                 </p>
               )}
 
-              <p className="text-gray-600 text-sm">
+              <p className="text-xs sm:text-sm text-gray-600">
                 <strong>Откликов:</strong> {order.responseCount}
               </p>
             </div>
@@ -297,12 +318,21 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat }) => {
                   </button>
                 )}
                 {/* Показываем кнопку редактирования только для открытых заказов */}
-                {order.status === 'open' && (
+                {order.status === 'open' && onEditOrder && (
                   <button 
-                    onClick={() => setEditModal({ isOpen: true, order })}
+                    onClick={() => onEditOrder(order)}
                     className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
                   >
                     ✏️ Редактировать
+                  </button>
+                )}
+                {/* Показываем кнопку откликов только для заказов с откликами */}
+                {order.responseCount > 0 && onViewResponses && (
+                  <button 
+                    onClick={() => onViewResponses(order)}
+                    className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
+                  >
+                    📩 Отклики ({order.responseCount})
                   </button>
                 )}
                 <button className="btn-primary text-sm">
@@ -328,45 +358,92 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat }) => {
  * Позволяет связаться с производителем или посмотреть детальный профиль
  */
 const ManufacturersList = () => {
-  const mockManufacturers = [
-    {
-      id: 1,
-      name: 'Швейный цех "Качество"',
-      rating: 4.8,
-      reviewsCount: 24,
-      completedOrders: 156,
-      speciality: 'Женская одежда'
-    },
-    {
-      id: 2,
-      name: 'Производство "Стиль"',
-      rating: 4.6,
-      reviewsCount: 18,
-      completedOrders: 89,
-      speciality: 'Джинсовая одежда'
+  const [manufacturers, setManufacturers] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    loadManufacturers();
+  }, []);
+
+  const loadManufacturers = async () => {
+    try {
+      setLoading(true);
+      const { getAllUsers } = await import('../services/userService');
+      const users = await getAllUsers('manufacturer');
+      // Фильтруем только верифицированных производителей
+      const verifiedManufacturers = users.filter(u => u.verified || u.isVerified);
+      setManufacturers(verifiedManufacturers);
+    } catch (error) {
+      console.error('Ошибка загрузки производителей:', error);
+    } finally {
+      setLoading(false);
     }
-  ];
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <div className="text-center">
+          <div className="w-8 h-8 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-600">Загрузка производителей...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (manufacturers.length === 0) {
+    return (
+      <div className="text-center py-12">
+        <div className="text-6xl mb-4">🏭</div>
+        <h3 className="text-xl font-semibold text-gray-800 mb-2">Нет верифицированных производителей</h3>
+        <p className="text-gray-600">
+          Производители появятся после верификации администратором
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      {mockManufacturers.map((manufacturer) => (
+      <h3 className="text-lg font-semibold text-gray-900 mb-4">
+        Верифицированные производители ({manufacturers.length})
+      </h3>
+      
+      {manufacturers.map((manufacturer) => (
         <div key={manufacturer.id} className="card hover:shadow-lg transition duration-200">
           <div className="flex items-center justify-between">
             <div className="flex-1">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">{manufacturer.name}</h3>
-              <p className="text-gray-600 mb-2">Специализация: {manufacturer.speciality}</p>
-              <div className="flex items-center space-x-4 text-sm text-gray-600">
-                <span>⭐ {manufacturer.rating} ({manufacturer.reviewsCount} отзывов)</span>
-                <span>✅ {manufacturer.completedOrders} выполненных заказов</span>
+              <div className="flex items-center mb-2">
+                <h3 className="text-lg font-semibold text-gray-900">
+                  {manufacturer.name || manufacturer.company || 'Без названия'}
+                </h3>
+                {(manufacturer.verified || manufacturer.isVerified) && (
+                  <span className="ml-2 text-green-600" title="Верифицирован">✅</span>
+                )}
+              </div>
+              
+              {manufacturer.company && manufacturer.name !== manufacturer.company && (
+                <p className="text-gray-600 mb-2">🏢 {manufacturer.company}</p>
+              )}
+              
+              <p className="text-sm text-gray-500 mb-2">📧 {manufacturer.email}</p>
+              
+              {manufacturer.phone && (
+                <p className="text-sm text-gray-500 mb-2">📞 {manufacturer.phone}</p>
+              )}
+              
+              <div className="flex items-center space-x-4 text-xs text-gray-500">
+                {manufacturer.hasActiveSubscription && (
+                  <span className="text-green-600">💳 Активная подписка</span>
+                )}
+                <span>📅 Зарегистрирован: {manufacturer.createdAt}</span>
               </div>
             </div>
+            
             <div className="flex flex-col space-y-2">
-              <button className="btn-primary text-sm">
-                Посмотреть профиль
-              </button>
-              <button className="btn-secondary text-sm">
-                Написать сообщение
-              </button>
+              <div className="text-sm text-gray-500 text-center px-4 py-2 bg-gray-50 rounded-lg">
+                💡 Напишите производителю через отклик на заказ
+              </div>
             </div>
           </div>
         </div>
