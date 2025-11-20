@@ -45,6 +45,9 @@ The project directory is structured for modularity, separating components, conte
 - Added logout confirmation dialog using DialogContext
 - Added loading animation to login button
 - Connected Manufacturers tab buttons - loads real verified manufacturers, allows direct messaging
+- **Mobile UI Redesign**: Compact single-line statistics with horizontal scrolling, bottom navigation bar with 3 tabs (Заказы, Мои заказы, Профиль) replacing sidebar on mobile
+- **Profile Section Restructure**: Moved Verification and Subscription into Profile section for all user roles and screen sizes, with sub-navigation (Информация, Верификация, Подписка)
+- **Response Editing**: Manufacturers can now edit their submitted responses instead of creating duplicates; edit form pre-fills with existing data, preserves all metadata (submittedAt, manufacturerId, etc.), supports both decimal and integer pricing, maintains backward compatibility with legacy "comments" field alongside new "message" field
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage

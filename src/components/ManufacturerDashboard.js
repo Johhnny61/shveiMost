@@ -972,7 +972,8 @@ const ResponseModal = ({ order, currentUser, existingResponse, onClose, onSucces
   const [formData, setFormData] = useState({
     proposedPrice: existingResponse?.proposedPrice || order.budget || '',
     proposedDeadline: existingResponse?.proposedDeadline || order.deadline || '',
-    message: existingResponse?.comments || ''
+    // Поддерживаем оба названия поля: message (новое) и comments (старое)
+    message: existingResponse?.message || existingResponse?.comments || ''
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -991,9 +992,17 @@ const ResponseModal = ({ order, currentUser, existingResponse, onClose, onSucces
 
       if (isEditing) {
         // Редактируем существующий отклик
-        // Получаем текущий список откликов и заменяем наш отклик
-        const { doc, getDoc, updateDoc } = await import('firebase/firestore');
+        // Используем уникальный ID отклика для точного поиска
+        const { doc, getDoc, updateDoc, serverTimestamp } = await import('firebase/firestore');
         const { db } = await import('../firebase');
+        
+        // Валидация числового ввода (поддержка дробных цен)
+        const parsedPrice = parseFloat(formData.proposedPrice);
+        if (isNaN(parsedPrice) || parsedPrice <= 0) {
+          setError('Цена должна быть положительным числом');
+          setLoading(false);
+          return;
+        }
         
         const orderRef = doc(db, 'orders', order.id);
         const orderDoc = await getDoc(orderRef);
@@ -1001,20 +1010,25 @@ const ResponseModal = ({ order, currentUser, existingResponse, onClose, onSucces
         if (orderDoc.exists()) {
           const currentResponses = orderDoc.data().responses || [];
           const updatedResponses = currentResponses.map(r => {
-            if (r.manufacturerId === currentUser.uid) {
-              // Обновляем наш отклик, сохраняя оригинальный submittedAt
+            // Используем уникальный ID отклика для точного совпадения
+            if (r.id === existingResponse.id) {
+              // Обновляем только этот конкретный отклик, сохраняя все оригинальные метаданные
               return {
-                ...r,
-                proposedPrice: formData.proposedPrice,
+                ...r, // Сохраняем все оригинальные поля (submittedAt, manufacturerId, manufacturerName, company, id, status)
+                proposedPrice: parsedPrice,
                 proposedDeadline: formData.proposedDeadline,
-                comments: formData.message,
-                updatedAt: new Date().toLocaleDateString('ru-RU')
+                message: formData.message, // Сохраняем в поле message
+                comments: formData.message, // Также сохраняем в comments для обратной совместимости
+                // Не обновляем updatedAt здесь, чтобы избежать проблем с типами
               };
             }
             return r;
           });
           
-          await updateDoc(orderRef, { responses: updatedResponses });
+          await updateDoc(orderRef, { 
+            responses: updatedResponses,
+            updatedAt: serverTimestamp() // Обновляем метку времени на уровне документа
+          });
         }
       } else {
         // Добавляем новый отклик
