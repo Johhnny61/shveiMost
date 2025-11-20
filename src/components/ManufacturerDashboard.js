@@ -6,8 +6,12 @@ import {
   getManufacturerOrders, 
   submitOrderResponse,
   getStatusText,
-  getStatusStyles
+  getStatusStyles,
+  PRODUCTION_STATUSES,
+  getProductionStatusText,
+  updateProductionStatus
 } from '../services/orderService';
+import { useDialog } from '../contexts/DialogContext';
 import SubscriptionPayment from './SubscriptionPayment';
 import VerificationForm from './VerificationForm';
 import ChatModal from './ChatModal';
@@ -485,7 +489,101 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
  * @param {Function} onRefresh - Функция обновления
  * @param {Function} onOpenChat - Функция открытия чата
  */
+/**
+ * Компонент управления производственным статусом заказа
+ */
+const ProductionStatusManager = ({ order, currentUser, onUpdate }) => {
+  const { showSuccess, showError } = useDialog();
+  const [isUpdating, setIsUpdating] = useState(false);
+  const [selectedStatus, setSelectedStatus] = useState(order.productionStatus || PRODUCTION_STATUSES.AWAITING_PAYMENT);
+
+  // Не показываем "Shipped" в выборе, так как он автоматически становится AWAITING_CONFIRMATION
+  const statusOptions = [
+    { value: PRODUCTION_STATUSES.AWAITING_PAYMENT, label: getProductionStatusText(PRODUCTION_STATUSES.AWAITING_PAYMENT) },
+    { value: PRODUCTION_STATUSES.MATERIALS_PURCHASE, label: getProductionStatusText(PRODUCTION_STATUSES.MATERIALS_PURCHASE) },
+    { value: PRODUCTION_STATUSES.PATTERN_DEVELOPMENT, label: getProductionStatusText(PRODUCTION_STATUSES.PATTERN_DEVELOPMENT) },
+    { value: PRODUCTION_STATUSES.CUTTING_PREP, label: getProductionStatusText(PRODUCTION_STATUSES.CUTTING_PREP) },
+    { value: PRODUCTION_STATUSES.SEWING, label: getProductionStatusText(PRODUCTION_STATUSES.SEWING) },
+    { value: PRODUCTION_STATUSES.QUALITY_CONTROL, label: getProductionStatusText(PRODUCTION_STATUSES.QUALITY_CONTROL) },
+    { value: PRODUCTION_STATUSES.PACKAGING, label: getProductionStatusText(PRODUCTION_STATUSES.PACKAGING) },
+    { value: PRODUCTION_STATUSES.SHIPPED, label: '🚚 Отправить (→ Ожидание подтверждения)' }
+  ];
+
+  const handleStatusUpdate = async () => {
+    try {
+      setIsUpdating(true);
+      await updateProductionStatus(order.id, selectedStatus, currentUser.uid);
+      showSuccess('Статус успешно обновлен');
+      onUpdate();
+    } catch (error) {
+      console.error('Ошибка обновления статуса:', error);
+      showError(error.message || 'Ошибка обновления статуса');
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  const currentStatusText = order.productionStatus 
+    ? getProductionStatusText(order.productionStatus)
+    : 'Не установлен';
+
+  // Если заказ ожидает подтверждения от заказчика, производитель не может менять статус
+  const isAwaitingConfirmation = order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION;
+
+  if (isAwaitingConfirmation) {
+    return (
+      <div className="bg-green-50 border border-green-200 rounded-lg p-3 mb-3">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-medium text-green-900">
+            Статус производства:
+          </p>
+          <span className="text-sm font-semibold text-green-700">{currentStatusText}</span>
+        </div>
+        <p className="text-xs text-green-600 mt-2">
+          ⏳ Заказ отправлен. Ожидаем подтверждения от заказчика
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-3">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-sm font-medium text-blue-900">
+          Статус производства:
+        </p>
+        <span className="text-sm text-blue-700">{currentStatusText}</span>
+      </div>
+      
+      <div className="flex items-center gap-2">
+        <select
+          value={selectedStatus}
+          onChange={(e) => setSelectedStatus(e.target.value)}
+          className="flex-1 text-sm border border-blue-300 rounded px-2 py-1 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+          disabled={isUpdating}
+        >
+          {statusOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        
+        <button
+          onClick={handleStatusUpdate}
+          disabled={isUpdating || selectedStatus === order.productionStatus}
+          className="btn-primary text-sm py-1 px-3 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isUpdating ? '⏳' : '💾 Обновить'}
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const MyOrders = ({ canAccess, orders, loading, onRefresh, onOpenChat }) => {
+  const { currentUser } = useAuth();
+  
   if (!canAccess) {
     return (
       <div className="text-center py-12">
@@ -564,6 +662,13 @@ const MyOrders = ({ canAccess, orders, loading, onRefresh, onOpenChat }) => {
                   )}
                 </div>
               )}
+
+              {/* Управление производственным статусом */}
+              <ProductionStatusManager 
+                order={order}
+                currentUser={currentUser}
+                onUpdate={onRefresh}
+              />
             </div>
             
             <div className="flex flex-col space-y-2 ml-6">

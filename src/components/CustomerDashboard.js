@@ -1,10 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { getCustomerOrders, getStatusText, getStatusStyles, updateOrder } from '../services/orderService';
+import { 
+  getCustomerOrders, 
+  getStatusText, 
+  getStatusStyles, 
+  updateOrder,
+  PRODUCTION_STATUSES,
+  getProductionStatusText,
+  confirmOrderCompletion
+} from '../services/orderService';
 import CreateOrderForm from './CreateOrderForm';
 import ChatModal from './ChatModal';
 import EditOrderModal from './EditOrderModal';
 import ResponsesModal from './ResponsesModal';
+import { useDialog } from '../contexts/DialogContext';
 
 /**
  * Дашборд для заказчиков (покупателей, продавцов WB)
@@ -271,7 +280,7 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
 
   // Если выбран заказ - показываем детальный просмотр
   if (selectedOrder) {
-    return <OrderDetail order={selectedOrder} onBack={() => setSelectedOrder(null)} onOpenChat={onOpenChat} onEditOrder={onEditOrder} onViewResponses={onViewResponses} />;
+    return <OrderDetail order={selectedOrder} onBack={() => setSelectedOrder(null)} onOpenChat={onOpenChat} onEditOrder={onEditOrder} onViewResponses={onViewResponses} onRefresh={onRefresh} />;
   }
 
   return (
@@ -335,7 +344,32 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
 /**
  * Компонент детального просмотра заказа
  */
-const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses }) => {
+const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, onRefresh }) => {
+  const { currentUser } = useAuth();
+  const { showSuccess, showError, showConfirm } = useDialog();
+  const [isConfirming, setIsConfirming] = useState(false);
+
+  const handleConfirmCompletion = async () => {
+    const confirmed = await showConfirm(
+      'Подтвердить получение заказа?',
+      'Вы подтверждаете, что получили заказ и довольны качеством? После подтверждения заказ будет завершен.'
+    );
+    
+    if (!confirmed) return;
+    
+    try {
+      setIsConfirming(true);
+      await confirmOrderCompletion(order.id, currentUser.uid);
+      showSuccess('Заказ успешно завершен!');
+      if (onRefresh) onRefresh();
+    } catch (error) {
+      console.error('Ошибка подтверждения заказа:', error);
+      showError(error.message || 'Ошибка подтверждения заказа');
+    } finally {
+      setIsConfirming(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <button onClick={onBack} className="text-blue-600 hover:text-blue-700 flex items-center mb-4">
@@ -400,6 +434,32 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses }
           <div className="mb-4">
             <label className="text-sm font-medium text-gray-600">Описание</label>
             <p className="text-gray-900 mt-1">{order.description}</p>
+          </div>
+        )}
+
+        {/* Производственный статус */}
+        {order.productionStatus && (
+          <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-4">
+            <label className="text-sm font-medium text-blue-900 block mb-2">Статус производства</label>
+            <div className="flex items-center justify-between">
+              <p className="text-lg font-semibold text-blue-700">
+                {getProductionStatusText(order.productionStatus)}
+              </p>
+              {order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION && (
+                <button
+                  onClick={handleConfirmCompletion}
+                  disabled={isConfirming}
+                  className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isConfirming ? '⏳ Подтверждение...' : '✅ Подтвердить получение'}
+                </button>
+              )}
+            </div>
+            {order.productionStatusUpdatedAt && (
+              <p className="text-xs text-gray-500 mt-2">
+                Обновлено: {order.productionStatusUpdatedAt.toDate().toLocaleString('ru-RU')}
+              </p>
+            )}
           </div>
         )}
 

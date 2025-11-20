@@ -544,7 +544,8 @@ export const getProductionStatusText = (status) => {
     [PRODUCTION_STATUSES.PACKAGING]: '📦 Упаковка',
     [PRODUCTION_STATUSES.SHIPPED]: '🚚 Отправлено',
     [PRODUCTION_STATUSES.AWAITING_FINAL_PAYMENT]: '💵 Ожидание полной оплаты',
-    [PRODUCTION_STATUSES.AWAITING_CONFIRMATION]: '⏳ Ожидание подтверждения'
+    [PRODUCTION_STATUSES.AWAITING_CONFIRMATION]: '⏳ Ожидание подтверждения',
+    'customer_confirmed': '✅ Подтверждено заказчиком'
   };
   
   return texts[status] || status;
@@ -573,18 +574,19 @@ export const updateProductionStatus = async (orderId, newStatus, manufacturerId)
       throw new Error('Только назначенный производитель может обновлять статус');
     }
     
+    // Если производитель отмечает "отправлено", автоматически переходим в ожидание подтверждения
+    const finalStatus = newStatus === PRODUCTION_STATUSES.SHIPPED 
+      ? PRODUCTION_STATUSES.AWAITING_CONFIRMATION 
+      : newStatus;
+    
     // Обновляем статус
     await updateDoc(orderRef, {
-      productionStatus: newStatus,
+      productionStatus: finalStatus,
       productionStatusUpdatedAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      // Если статус "отправлено", меняем на ожидание подтверждения
-      ...(newStatus === PRODUCTION_STATUSES.SHIPPED && {
-        productionStatus: PRODUCTION_STATUSES.AWAITING_CONFIRMATION
-      })
+      updatedAt: serverTimestamp()
     });
     
-    console.log('✅ Производственный статус обновлен:', newStatus);
+    console.log('✅ Производственный статус обновлен:', finalStatus);
     
   } catch (error) {
     console.error('❌ Ошибка обновления производственного статуса:', error);
@@ -614,10 +616,15 @@ export const confirmOrderCompletion = async (orderId, customerId) => {
       throw new Error('Только заказчик может подтвердить получение');
     }
     
-    // Подтверждаем завершение
+    // Проверяем что заказ действительно ожидает подтверждения
+    if (orderData.productionStatus !== PRODUCTION_STATUSES.AWAITING_CONFIRMATION) {
+      throw new Error('Заказ не готов к подтверждению');
+    }
+    
+    // Подтверждаем завершение (сохраняем финальный статус для истории)
     await updateDoc(orderRef, {
       status: 'completed',
-      productionStatus: null,
+      productionStatus: 'customer_confirmed', // Сохраняем финальный статус
       completedAt: serverTimestamp(),
       confirmedByCustomer: true,
       confirmedAt: serverTimestamp(),
