@@ -289,6 +289,38 @@ export const getManufacturerOrders = async (manufacturerId) => {
 };
 
 /**
+ * Получает заказ по ID
+ * @param {string} orderId - ID заказа
+ * @returns {Promise<Object>} Данные заказа
+ */
+export const getOrderById = async (orderId) => {
+  try {
+    const orderRef = doc(db, 'orders', orderId);
+    const orderDoc = await getDoc(orderRef);
+    
+    if (!orderDoc.exists()) {
+      return null;
+    }
+    
+    const data = orderDoc.data();
+    
+    return {
+      id: orderDoc.id,
+      ...data,
+      responseCount: data.responses?.length || 0,
+      // Сохраняем timestamp объекты для компонентов которые их используют
+      createdAt: data.createdAt,
+      updatedAt: data.updatedAt,
+      productionStatusUpdatedAt: data.productionStatusUpdatedAt
+    };
+    
+  } catch (error) {
+    console.error('❌ Ошибка получения заказа:', error);
+    throw new Error('Не удалось загрузить заказ');
+  }
+};
+
+/**
  * Создает отклик производителя на заказ
  * @param {string} orderId - ID заказа
  * @param {string} manufacturerId - ID производителя

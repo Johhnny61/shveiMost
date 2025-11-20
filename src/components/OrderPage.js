@@ -1,0 +1,346 @@
+import React, { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
+import { useDialog } from '../contexts/DialogContext';
+import { 
+  getOrderById, 
+  getStatusText, 
+  getStatusStyles,
+  PRODUCTION_STATUSES,
+  getProductionStatusText,
+  updateProductionStatus,
+  confirmOrderCompletion
+} from '../services/orderService';
+import { ResponseModal } from './ResponseModal';
+
+/**
+ * Страница детального просмотра заказа
+ * Универсальная для всех ролей (заказчик, производитель)
+ */
+const OrderPage = () => {
+  const { orderId } = useParams();
+  const navigate = useNavigate();
+  const { currentUser } = useAuth();
+  const { showSuccess, showError, showConfirm } = useDialog();
+  const [order, setOrder] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [showResponseModal, setShowResponseModal] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [selectedStatus, setSelectedStatus] = useState('');
+
+  useEffect(() => {
+    loadOrder();
+  }, [orderId]);
+
+  const loadOrder = async () => {
+    try {
+      setLoading(true);
+      const orderData = await getOrderById(orderId);
+      
+      if (!orderData) {
+        showError('Заказ не найден');
+        navigate(-1);
+        return;
+      }
+      
+      setOrder(orderData);
+      setSelectedStatus(orderData.productionStatus || PRODUCTION_STATUSES.AWAITING_PAYMENT);
+    } catch (error) {
+      console.error('Ошибка загрузки заказа:', error);
+      showError('Ошибка загрузки заказа');
+      navigate(-1);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBack = () => {
+    navigate(-1);
+  };
+
+  const handleOpenChat = () => {
+    navigate('/messenger', { state: { orderId: order.id } });
+  };
+
+  const handleSubmitResponse = () => {
+    setShowResponseModal(true);
+  };
+
+  const handleStatusUpdate = async () => {
+    try {
+      setIsUpdatingStatus(true);
+      await updateProductionStatus(order.id, selectedStatus, currentUser.uid);
+      showSuccess('Статус успешно обновлен');
+      loadOrder();
+    } catch (error) {
+      console.error('Ошибка обновления статуса:', error);
+      showError(error.message || 'Ошибка обновления статуса');
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
+
+  const handleConfirmCompletion = async () => {
+    const confirmed = await showConfirm(
+      'Подтвердить получение заказа?',
+      'Вы подтверждаете, что получили заказ и довольны качеством? После подтверждения заказ будет завершен.'
+    );
+    
+    if (!confirmed) return;
+    
+    try {
+      await confirmOrderCompletion(order.id, currentUser.uid);
+      showSuccess('Заказ успешно завершен!');
+      loadOrder();
+    } catch (error) {
+      console.error('Ошибка подтверждения заказа:', error);
+      showError(error.message || 'Ошибка подтверждения заказа');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center">
+          <div className="w-12 h-12 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-600">Загрузка заказа...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!order) {
+    return null;
+  }
+
+  const isManufacturer = currentUser.role === 'manufacturer' || currentUser.role === 'tester_manufacturer';
+  const isCustomer = currentUser.role === 'customer' || currentUser.role === 'tester_customer';
+  const isMyOrder = order.customerId === currentUser.uid;
+  const isAssignedManufacturer = order.selectedManufacturerId === currentUser.uid;
+  const canManage = isMyOrder || isAssignedManufacturer;
+
+  // Получаем существующий отклик производителя
+  const myResponse = order.responses?.find(r => r.manufacturerId === currentUser.uid);
+  const isAwaitingConfirmation = order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION;
+
+  const statusOptions = [
+    { value: PRODUCTION_STATUSES.AWAITING_PAYMENT, label: getProductionStatusText(PRODUCTION_STATUSES.AWAITING_PAYMENT) },
+    { value: PRODUCTION_STATUSES.MATERIALS_PURCHASE, label: getProductionStatusText(PRODUCTION_STATUSES.MATERIALS_PURCHASE) },
+    { value: PRODUCTION_STATUSES.PATTERN_DEVELOPMENT, label: getProductionStatusText(PRODUCTION_STATUSES.PATTERN_DEVELOPMENT) },
+    { value: PRODUCTION_STATUSES.CUTTING_PREP, label: getProductionStatusText(PRODUCTION_STATUSES.CUTTING_PREP) },
+    { value: PRODUCTION_STATUSES.SEWING, label: getProductionStatusText(PRODUCTION_STATUSES.SEWING) },
+    { value: PRODUCTION_STATUSES.QUALITY_CONTROL, label: getProductionStatusText(PRODUCTION_STATUSES.QUALITY_CONTROL) },
+    { value: PRODUCTION_STATUSES.PACKAGING, label: getProductionStatusText(PRODUCTION_STATUSES.PACKAGING) },
+    { value: PRODUCTION_STATUSES.SHIPPED, label: '🚚 Отправить (→ Ожидание подтверждения)' }
+  ];
+
+  return (
+    <div className="min-h-screen bg-gray-50 pb-20">
+      <div className="max-w-4xl mx-auto p-4">
+        {/* Кнопка назад */}
+        <button 
+          onClick={handleBack}
+          className="text-blue-600 hover:text-blue-700 flex items-center mb-4 font-medium"
+        >
+          ← Назад
+        </button>
+
+        {/* Кнопки действий */}
+        <div className="flex flex-wrap gap-3 mb-4">
+          {/* Для производителей */}
+          {isManufacturer && !isAssignedManufacturer && order.status === 'open' && (
+            <button 
+              onClick={handleSubmitResponse}
+              className="btn-primary flex-1 sm:flex-none"
+            >
+              📝 {myResponse ? 'Редактировать отклик' : 'Отправить отклик'}
+            </button>
+          )}
+
+          {isAssignedManufacturer && (
+            <button 
+              onClick={handleOpenChat}
+              className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1 sm:flex-none"
+            >
+              💬 Открыть чат
+            </button>
+          )}
+
+          {/* Для заказчиков */}
+          {isCustomer && isMyOrder && order.selectedManufacturerId && (
+            <button 
+              onClick={handleOpenChat}
+              className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1 sm:flex-none"
+            >
+              💬 Открыть чат
+            </button>
+          )}
+        </div>
+
+        {/* Основная карточка заказа */}
+        <div className="card">
+          <div className="flex flex-wrap items-center gap-2 mb-4">
+            <h1 className="text-2xl font-bold text-gray-900">{order.title}</h1>
+            {order.priority === 'high' && (
+              <span className="px-3 py-1 bg-red-100 text-red-600 text-sm rounded-full whitespace-nowrap">
+                ⚡ Срочно
+              </span>
+            )}
+            <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
+              {getStatusText(order.status)}
+            </span>
+          </div>
+
+          {/* Информация о заказе */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+            <div>
+              <label className="text-sm font-medium text-gray-600">Заказчик</label>
+              <p className="text-lg text-gray-900">{order.customerName}</p>
+            </div>
+            <div>
+              <label className="text-sm font-medium text-gray-600">Количество</label>
+              <p className="text-lg text-gray-900">{order.quantity} шт.</p>
+            </div>
+            <div>
+              <label className="text-sm font-medium text-gray-600">Категория</label>
+              <p className="text-lg text-gray-900">{order.category}</p>
+            </div>
+            <div>
+              <label className="text-sm font-medium text-gray-600">Срок выполнения</label>
+              <p className="text-lg text-gray-900">{order.deadline}</p>
+            </div>
+            {order.budget && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Бюджет</label>
+                <p className="text-lg text-gray-900">{order.budget.toLocaleString()} ₸</p>
+              </div>
+            )}
+            {order.selectedManufacturerName && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Производитель</label>
+                <p className="text-lg text-gray-900">{order.selectedManufacturerName}</p>
+              </div>
+            )}
+            {order.selectedResponse?.proposedPrice && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Согласованная цена</label>
+                <p className="text-lg font-bold text-green-600">{order.selectedResponse.proposedPrice.toLocaleString()} ₸</p>
+              </div>
+            )}
+          </div>
+
+          {order.description && (
+            <div className="mb-4">
+              <label className="text-sm font-medium text-gray-600">Описание</label>
+              <p className="text-gray-900 mt-1">{order.description}</p>
+            </div>
+          )}
+
+          {/* Производственный статус для заказчика */}
+          {isCustomer && order.productionStatus && (
+            <div className="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-4">
+              <label className="text-sm font-medium text-blue-900 block mb-2">Статус производства</label>
+              <div className="flex items-center justify-between flex-wrap gap-3">
+                <p className="text-lg font-semibold text-blue-700">
+                  {getProductionStatusText(order.productionStatus)}
+                </p>
+                {order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION && (
+                  <button
+                    onClick={handleConfirmCompletion}
+                    className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
+                  >
+                    ✅ Подтвердить получение
+                  </button>
+                )}
+              </div>
+              {order.productionStatusUpdatedAt && (
+                <p className="text-xs text-gray-500 mt-2">
+                  Обновлено: {order.productionStatusUpdatedAt.toDate().toLocaleString('ru-RU')}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Управление производственным статусом для производителя */}
+          {isManufacturer && isAssignedManufacturer && (
+            <div className="mb-4">
+              {isAwaitingConfirmation ? (
+                <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium text-green-900">Статус производства:</p>
+                    <span className="text-sm font-semibold text-green-700">
+                      {getProductionStatusText(order.productionStatus)}
+                    </span>
+                  </div>
+                  <p className="text-xs text-green-600 mt-2">
+                    ⏳ Заказ отправлен. Ожидаем подтверждения от заказчика
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="text-sm font-medium text-blue-900">Статус производства:</p>
+                    <span className="text-sm text-blue-700">
+                      {order.productionStatus ? getProductionStatusText(order.productionStatus) : 'Не установлен'}
+                    </span>
+                  </div>
+                  
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={selectedStatus}
+                      onChange={(e) => setSelectedStatus(e.target.value)}
+                      className="flex-1 text-sm border border-blue-300 rounded px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      disabled={isUpdatingStatus}
+                    >
+                      {statusOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    
+                    <button
+                      onClick={handleStatusUpdate}
+                      disabled={isUpdatingStatus || selectedStatus === order.productionStatus}
+                      className="btn-primary py-2 px-4 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                    >
+                      {isUpdatingStatus ? '⏳' : '💾 Обновить'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Изображения заказа */}
+          {order.imageUrls && order.imageUrls.length > 0 && (
+            <div className="mb-4">
+              <label className="text-sm font-medium text-gray-600 mb-2 block">Изображения</label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                {order.imageUrls.map((img, idx) => (
+                  <img key={idx} src={img} alt={`Изображение ${idx + 1}`} className="w-full h-32 object-cover rounded-lg" />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Модалка отклика */}
+      {showResponseModal && (
+        <ResponseModal
+          order={order}
+          currentUser={currentUser}
+          existingResponse={myResponse}
+          onClose={() => setShowResponseModal(false)}
+          onSuccess={() => {
+            setShowResponseModal(false);
+            loadOrder();
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+export default OrderPage;

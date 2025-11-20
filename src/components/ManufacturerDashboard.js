@@ -324,9 +324,6 @@ const ManufacturerDashboard = () => {
  * @param {Object} currentUser - Текущий пользователь
  */
 const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
-  const [showResponseModal, setShowResponseModal] = useState(false);
-  const [selectedOrder, setSelectedOrder] = useState(null);
-
   if (!canAccess) {
     return (
       <div className="text-center py-12">
@@ -366,15 +363,6 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
   }
 
   /**
-   * Открывает модальное окно отклика на заказ
-   * Проверяет есть ли уже отклик от текущего производителя
-   */
-  const handleResponseClick = (order) => {
-    setSelectedOrder(order);
-    setShowResponseModal(true);
-  };
-
-  /**
    * Получить существующий отклик производителя на заказ
    */
   const getExistingResponse = (order) => {
@@ -387,94 +375,67 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
         <h3 className="text-lg font-semibold text-gray-900">
           Доступные заказы ({orders.length})
         </h3>
-        <div className="flex space-x-2">
-          <select className="input-field text-sm">
-            <option>Все категории</option>
-            <option>Платья</option>
-            <option>Брюки</option>
-            <option>Рубашки</option>
-          </select>
-          <button onClick={onRefresh} className="btn-secondary text-sm">
-            🔄 Обновить
-          </button>
-        </div>
+        <button onClick={onRefresh} className="btn-secondary text-sm">
+          🔄 Обновить
+        </button>
       </div>
 
-      {orders.map((order) => (
-        <div key={order.id} className="card hover:shadow-lg transition duration-200 border-l-4 border-l-blue-500">
-          <div className="flex justify-between items-start">
-            <div className="flex-1">
-              <div className="flex items-center mb-2">
-                <h4 className="text-lg font-semibold text-gray-900 mr-3">{order.title}</h4>
-                {order.priority === 'high' && (
-                  <span className="px-2 py-1 bg-red-100 text-red-600 text-xs rounded-full">
-                    ⚡ Срочно
+      {/* Компактный список заказов */}
+      <div className="space-y-2">
+        {orders.map((order) => {
+          const existingResponse = getExistingResponse(order);
+          return (
+            <div 
+              key={order.id}
+              onClick={() => window.location.href = `/order/${order.id}`}
+              className="card border-l-4 border-l-blue-500 cursor-pointer hover:shadow-lg transition-shadow duration-200"
+            >
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <h4 className="font-semibold text-gray-900 truncate">{order.title}</h4>
+                    {order.priority === 'high' && (
+                      <span className="px-2 py-0.5 bg-red-100 text-red-600 text-xs rounded-full whitespace-nowrap">
+                        ⚡ Срочно
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 text-sm text-gray-600 flex-wrap">
+                    <span className="flex items-center gap-1">
+                      <span className="font-medium">👤</span>
+                      <span className="truncate max-w-[120px]">{order.customerName}</span>
+                    </span>
+                    <span>•</span>
+                    <span>{order.quantity} шт.</span>
+                    <span>•</span>
+                    <span>📅 {order.deadline}</span>
+                    {order.budget && (
+                      <>
+                        <span>•</span>
+                        <span className="font-semibold text-gray-900">{order.budget.toLocaleString()} ₸</span>
+                      </>
+                    )}
+                    <span>•</span>
+                    <span className="text-purple-600">📩 {order.responseCount}</span>
+                    {existingResponse && (
+                      <>
+                        <span>•</span>
+                        <span className="text-yellow-600 font-medium">✏️ Вы откликнулись</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                
+                <div className="flex items-center gap-3 ml-4">
+                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusStyles(order.status)}`}>
+                    {getStatusText(order.status)}
                   </span>
-                )}
+                </div>
               </div>
-              
-              <div className="grid grid-cols-2 gap-4 text-sm text-gray-600 mb-3">
-                <p><strong>Заказчик:</strong> {order.customerName}</p>
-                <p><strong>Количество:</strong> {order.quantity} шт.</p>
-                {order.budget && (
-                  <p><strong>Бюджет:</strong> {order.budget.toLocaleString()} сом</p>
-                )}
-                <p><strong>Срок:</strong> {order.deadline}</p>
-                <p><strong>Регион:</strong> {order.region}</p>
-                <p><strong>Откликов:</strong> {order.responseCount}</p>
-              </div>
-              
-              {order.fabric && (
-                <p className="text-sm text-gray-600 mb-2">
-                  <strong>Материал:</strong> {order.fabric}
-                </p>
-              )}
-              
-              <p className="text-gray-700 mb-4 text-sm">
-                {order.description.length > 150 
-                  ? order.description.substring(0, 150) + '...'
-                  : order.description
-                }
-              </p>
             </div>
-            
-            <div className="flex flex-col space-y-2 ml-6">
-              {(() => {
-                const existingResponse = getExistingResponse(order);
-                return (
-                  <button 
-                    onClick={() => handleResponseClick(order)}
-                    className={`${
-                      existingResponse
-                        ? 'bg-yellow-600 hover:bg-yellow-700'
-                        : 'btn-primary'
-                    } text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm whitespace-nowrap`}
-                  >
-                    {existingResponse ? '✏️ Редактировать' : '📝 Откликнуться'}
-                  </button>
-                );
-              })()}
-              <button className="btn-secondary text-sm whitespace-nowrap">
-                👁️ Подробнее
-              </button>
-            </div>
-          </div>
-        </div>
-      ))}
-
-      {/* Модальное окно отклика */}
-      {showResponseModal && selectedOrder && (
-        <ResponseModal
-          order={selectedOrder}
-          currentUser={currentUser}
-          existingResponse={getExistingResponse(selectedOrder)}
-          onClose={() => setShowResponseModal(false)}
-          onSuccess={() => {
-            setShowResponseModal(false);
-            onRefresh();
-          }}
-        />
-      )}
+          );
+        })}
+      </div>
     </div>
   );
 };
@@ -633,63 +594,54 @@ const MyOrders = ({ canAccess, orders, loading, onRefresh, onOpenChat }) => {
         </button>
       </div>
 
-      {orders.map((order) => (
-        <div key={order.id} className="card border-l-4 border-l-green-500">
-          <div className="flex justify-between items-start">
-            <div className="flex-1">
-              <h4 className="text-lg font-semibold text-gray-900 mb-2">{order.title}</h4>
-              
-              <div className="grid grid-cols-2 gap-4 text-sm text-gray-600 mb-3">
-                <p><strong>Заказчик:</strong> {order.customerName}</p>
-                <p><strong>Количество:</strong> {order.quantity} шт.</p>
-                <p><strong>Срок:</strong> {order.deadline}</p>
-                <p><strong>Создан:</strong> {
-                  order.createdAt?.toDate ? 
-                    order.createdAt.toDate().toLocaleDateString('ru-RU') : 
-                    order.createdAt
-                }</p>
-              </div>
-
-              {order.selectedResponse && (
-                <div className="bg-green-50 border border-green-200 rounded-lg p-3 mb-3">
-                  <p className="text-sm text-green-800">
-                    <strong>Ваше предложение:</strong> {order.selectedResponse.proposedPrice?.toLocaleString()} сом
-                  </p>
-                  {order.selectedResponse.message && (
-                    <p className="text-sm text-green-700 mt-1">
-                      {order.selectedResponse.message}
-                    </p>
+      {/* Компактный список заказов */}
+      <div className="space-y-2">
+        {orders.map((order) => (
+          <div 
+            key={order.id}
+            onClick={() => window.location.href = `/order/${order.id}`}
+            className="card border-l-4 border-l-green-500 cursor-pointer hover:shadow-lg transition-shadow duration-200"
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex-1 min-w-0">
+                <h4 className="font-semibold text-gray-900 truncate mb-1">{order.title}</h4>
+                <div className="flex items-center gap-2 text-sm text-gray-600 flex-wrap">
+                  <span className="flex items-center gap-1">
+                    <span className="font-medium">👤</span>
+                    <span className="truncate max-w-[120px]">{order.customerName}</span>
+                  </span>
+                  <span>•</span>
+                  <span>{order.quantity} шт.</span>
+                  <span>•</span>
+                  <span>📅 {order.deadline}</span>
+                  {order.selectedResponse?.proposedPrice && (
+                    <>
+                      <span>•</span>
+                      <span className="font-semibold text-green-600">
+                        {order.selectedResponse.proposedPrice.toLocaleString()} ₸
+                      </span>
+                    </>
+                  )}
+                  {order.productionStatus && (
+                    <>
+                      <span>•</span>
+                      <span className="text-blue-600 font-medium">
+                        {getProductionStatusText(order.productionStatus)}
+                      </span>
+                    </>
                   )}
                 </div>
-              )}
-
-              {/* Управление производственным статусом */}
-              <ProductionStatusManager 
-                order={order}
-                currentUser={currentUser}
-                onUpdate={onRefresh}
-              />
-            </div>
-            
-            <div className="flex flex-col space-y-2 ml-6">
-              <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusStyles(order.status)}`}>
-                {getStatusText(order.status)}
-              </span>
+              </div>
               
-              <button 
-                onClick={() => onOpenChat(order)}
-                className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm whitespace-nowrap"
-              >
-                💬 Открыть чат
-              </button>
-              
-              <button className="btn-secondary text-sm whitespace-nowrap">
-                📋 Детали
-              </button>
+              <div className="flex items-center gap-3 ml-4">
+                <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusStyles(order.status)}`}>
+                  {getStatusText(order.status)}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 };
