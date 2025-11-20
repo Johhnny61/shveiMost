@@ -80,25 +80,27 @@ service cloud.firestore {
     // === ЧАТ СООБЩЕНИЯ (Top-level коллекция) ===
     match /messages/{messageId} {
       // Чтение: участники заказа (заказчик + выбранный производитель) + админ + тестеры
-      // Для прямых чатов (direct_*) разрешаем всем аутентифицированным
+      // Для прямых чатов (direct_admin_${userId}) разрешаем админу и конкретному пользователю
       allow read: if isAuthenticated() && (
         isAdmin() ||
         hasRole('tester_customer') ||
         hasRole('tester_manufacturer') ||
-        resource.data.orderId.matches('direct_.*') ||
+        (resource.data.orderId.matches('direct_admin_.*') && 
+         (isAdmin() || resource.data.orderId == 'direct_admin_' + request.auth.uid)) ||
         (exists(/databases/$(database)/documents/orders/$(resource.data.orderId)) &&
          (get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.customerId == request.auth.uid ||
           get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.selectedManufacturerId == request.auth.uid))
       );
       
       // Создание: участники заказа могут отправлять сообщения + админ + тестеры
-      // Для прямых чатов разрешаем всем аутентифицированным
+      // Для прямых чатов разрешаем админу и конкретному пользователю
       allow create: if isAuthenticated() && 
                        request.resource.data.senderId == request.auth.uid &&
                        (isAdmin() ||
                         hasRole('tester_customer') ||
                         hasRole('tester_manufacturer') ||
-                        request.resource.data.orderId.matches('direct_.*') ||
+                        (request.resource.data.orderId.matches('direct_admin_.*') && 
+                         (isAdmin() || request.resource.data.orderId == 'direct_admin_' + request.auth.uid)) ||
                         (exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
                          (get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.customerId == request.auth.uid ||
                           get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.selectedManufacturerId == request.auth.uid)));
