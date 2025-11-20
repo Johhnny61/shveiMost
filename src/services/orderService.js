@@ -206,14 +206,16 @@ export const getManufacturerOrders = async (manufacturerId) => {
  */
 export const submitOrderResponse = async (orderId, manufacturerId, responseData) => {
   try {
+    const now = new Date();
     const response = {
+      id: `resp_${Date.now()}`,
       manufacturerId,
       manufacturerName: responseData.manufacturerName,
       company: responseData.company,
       proposedPrice: parseInt(responseData.proposedPrice),
       proposedDeadline: responseData.proposedDeadline,
       message: responseData.message || '',
-      submittedAt: serverTimestamp(),
+      submittedAt: now,
       status: 'pending' // pending, accepted, rejected
     };
 

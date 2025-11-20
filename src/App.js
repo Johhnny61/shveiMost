@@ -20,12 +20,11 @@ function App() {
     <AuthProvider>
       <DialogProvider>
         <Router>
-        <div className="min-h-screen bg-gray-50">
-          <AppRoutes />
-          {/* Компонент инициализации - УДАЛИТЬ В ПРОДАКШЕНЕ! */}
-          <InitSetup />
-        </div>
-      </Router>
+          <div className="min-h-screen bg-gray-50">
+            <AppRoutes />
+            <InitSetup />
+          </div>
+        </Router>
       </DialogProvider>
     </AuthProvider>
   );

@@ -144,12 +144,68 @@ const AdminDashboard = () => {
  * @param {Function} setActiveTab - Функция переключения вкладок
  */
 const Overview = ({ stats, setActiveTab }) => {
-  const recentActivity = [
-    { id: 1, type: 'registration', user: 'Швейный цех "Мастер"', time: '2 часа назад' },
-    { id: 2, type: 'verification', user: 'Производство "Стиль"', time: '4 часа назад' },
-    { id: 3, type: 'order', user: 'Магазин "Мода"', time: '6 часов назад' },
-    { id: 4, type: 'payment', user: 'Цех "Качество"', time: '1 день назад' }
-  ];
+  const [recentActivity, setRecentActivity] = useState([]);
+  const [loadingActivity, setLoadingActivity] = useState(true);
+
+  useEffect(() => {
+    loadRecentActivity();
+  }, []);
+
+  const loadRecentActivity = async () => {
+    try {
+      setLoadingActivity(true);
+      const oneWeekAgo = new Date();
+      oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
+      
+      const [users, orders, verifications] = await Promise.all([
+        getAllUsers(),
+        getAllOrders(),
+        getVerificationRequests()
+      ]);
+
+      const activities = [];
+      
+      users.forEach(u => {
+        if (u.createdAt?.toDate && u.createdAt.toDate() > oneWeekAgo) {
+          activities.push({
+            id: `user_${u.id}`,
+            type: 'registration',
+            user: u.displayName || u.email,
+            time: u.createdAt?.toDate()?.toLocaleDateString('ru-RU')
+          });
+        }
+      });
+
+      orders.forEach(o => {
+        if (o.createdAt?.toDate && o.createdAt.toDate() > oneWeekAgo) {
+          activities.push({
+            id: `order_${o.id}`,
+            type: 'order',
+            user: o.customerName,
+            time: o.createdAt?.toDate()?.toLocaleDateString('ru-RU')
+          });
+        }
+      });
+
+      verifications.forEach(v => {
+        if (v.createdAt?.toDate && v.createdAt.toDate() > oneWeekAgo) {
+          activities.push({
+            id: `ver_${v.id}`,
+            type: 'verification',
+            user: v.manufacturerName,
+            time: v.createdAt?.toDate()?.toLocaleDateString('ru-RU')
+          });
+        }
+      });
+
+      setRecentActivity(activities.sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 15));
+    } catch (error) {
+      console.error('Ошибка загрузки активности:', error);
+      setRecentActivity([]);
+    } finally {
+      setLoadingActivity(false);
+    }
+  };
 
   const getActivityIcon = (type) => {
     switch (type) {

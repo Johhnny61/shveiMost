@@ -1,0 +1,125 @@
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/m' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+
+sp.replit.com/v1/m:1 
+ Failed to load resource: net::ERR_FAILED
+2d597d4315904347.js:2 Error sending segment performance metrics TypeError: Failed to fetch
+    at 2d597d4315904347.js:2:106527
+    at o (sdk.min.js:sourcemap:1:23763)
+    at t.<anonymous> (sdk.min.js:sourcemap:1:22238)
+    at sdk.min.js:sourcemap:1:33689
+    at Object.next (sdk.min.js:sourcemap:1:33794)
+    at sdk.min.js:sourcemap:1:32710
+    at new Promise (<anonymous>)
+    at u (sdk.min.js:sourcemap:1:32455)
+    at i.148.t.send (sdk.min.js:sourcemap:1:22021)
+    at t.<anonymous> (sdk.min.js:sourcemap:1:21894)
+    at sdk.min.js:sourcemap:1:33689
+    at Object.next (sdk.min.js:sourcemap:1:33794)
+    at sdk.min.js:sourcemap:1:32710
+    at new Promise (<anonymous>)
+    at u (sdk.min.js:sourcemap:1:32455)
+    at t.flush (sdk.min.js:sourcemap:1:21754)
+    at l (sdk.min.js:sourcemap:1:21142)
+    at o (2d597d4315904347.js:2:98665)
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/i' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/i:1 
+ Failed to load resource: net::ERR_FAILED
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/m' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/m:1 
+ Failed to load resource: net::ERR_FAILED
+2d597d4315904347.js:2 Error sending segment performance metrics TypeError: Failed to fetch
+    at 2d597d4315904347.js:2:106527
+    at o (sdk.min.js:sourcemap:1:23763)
+    at t.<anonymous> (sdk.min.js:sourcemap:1:22238)
+    at sdk.min.js:sourcemap:1:33689
+    at Object.next (sdk.min.js:sourcemap:1:33794)
+    at sdk.min.js:sourcemap:1:32710
+    at new Promise (<anonymous>)
+    at u (sdk.min.js:sourcemap:1:32455)
+    at i.148.t.send (sdk.min.js:sourcemap:1:22021)
+    at t.<anonymous> (sdk.min.js:sourcemap:1:21894)
+    at sdk.min.js:sourcemap:1:33689
+    at Object.next (sdk.min.js:sourcemap:1:33794)
+    at sdk.min.js:sourcemap:1:32710
+    at new Promise (<anonymous>)
+    at u (sdk.min.js:sourcemap:1:32455)
+    at t.flush (sdk.min.js:sourcemap:1:21754)
+    at l (sdk.min.js:sourcemap:1:21142)
+    at o (2d597d4315904347.js:2:98665)
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient	@	WebSocketClient.js:13
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient	@	WebSocketClient.js:13
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+WebSocketClient.js:13 WebSocket connection to 'wss://dec7c9e2-bb98-4828-83c5-3b97abae5f5c-00-1vwv4n0dgjted.janeway.replit.dev:5000/ws' failed: 
+WebSocketClient	@	WebSocketClient.js:13
+shveiMost:1 Access to fetch at 'https://sp.replit.com/v1/t' from origin 'https://replit.com' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource.
+sp.replit.com/v1/t:1 
+ Failed to load resource: net::ERR_FAILED
+injected.js:37 Сохранение пользователя: 
+Object
+injected.js:37 ❌ Ошибка отправки отклика: FirebaseError: Function arrayUnion() called with invalid data. serverTimestamp() can only be used with update() and set() (found in document orders/5mW9WeOcEjdduEvTk7w7)
+(анонимная)	@	injected.js:37
+injected.js:37 Ошибка отправки отклика: Error: Не удалось отправить отклик на заказ
+    at submitOrderResponse (orderService.js:230:1)
+    at handleSubmit (ManufacturerDashboard.js:948:1)
+(анонимная)	@	injected.js:37
+injected.js:37 ❌ Ошибка отправки отклика: FirebaseError: Function arrayUnion() called with invalid data. serverTimestamp() can only be used with update() and set() (found in document orders/5mW9WeOcEjdduEvTk7w7)
+(анонимная)	@	injected.js:37
+injected.js:37 Ошибка отправки отклика: Error: Не удалось отправить отклик на заказ
+    at submitOrderResponse (orderService.js:230:1)
+    at handleSubmit (ManufacturerDashboard.js:948:1)
+(анонимная)	@	injected.js:37
