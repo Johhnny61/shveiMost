@@ -18,14 +18,25 @@ The platform features an adaptive design for all devices, utilizing a Telegram-s
 ### Technical Implementations
 The frontend is built with React 18 and React Router. Firebase (Authentication, Firestore, Storage) serves as the backend. The system supports four user roles: Administrator, Customer, Manufacturer, and Tester. Key features include:
 
--   **Order Management**: Detailed order creation with image uploads (up to 5 per order), categorization, deadline and budget setting, status tracking, and manufacturer response system.
+-   **Order Management**: Detailed order creation with image uploads (up to 5 per order), categorization, deadline and budget setting, status tracking, and manufacturer response system with ResponseModal for submitting proposals (price, deadline, comments).
 -   **Chat System**: Real-time messaging with text, image, and file support, read indicators, and new message notifications, integrated as a "Messages" tab within user dashboards.
--   **Manufacturer Verification**: Manufacturers upload identification documents, production photos (min. 3), and a work portfolio (up to 15 images) for administrator moderation, resulting in verification badges.
+-   **Manufacturer Verification**: Manufacturers upload identification documents, production photos (min. 3), and a work portfolio (up to 15 images) for administrator moderation, resulting in verification badges. Admin panel features expandable ImageGallerySection components for reviewing verification photos.
 -   **Subscription & Payments**: Monthly and quarterly subscription plans are supported through a manual payment process involving QR code generation for M-Bank and universal links for Bakai Bank. Users upload payment receipts for administrator approval.
--   **Admin Panel**: Provides comprehensive control over user management, verification moderation, subscription management, order viewing, and platform statistics.
+-   **Admin Panel**: Provides comprehensive control over user management, verification moderation (with expandable photo galleries), subscription management, order viewing, and platform statistics.
+-   **Dialog System**: Custom ConfirmDialog component with DialogContext for consistent in-app modals (confirm, alert, success, error) replacing browser dialogs.
 
 ### System Design Choices
-The project directory is structured for modularity, separating components, contexts, services, and utilities. Firebase collections are used for `users`, `orders`, `messages`, `verifications`, and `subscriptions`. Security is managed via Firebase Authentication and Firestore Security Rules. Client-side form validation is implemented, and all asynchronous operations include loading indicators. Queries to Firestore are simplified, with sorting and filtering primarily handled client-side to minimize compound index requirements.
+The project directory is structured for modularity, separating components, contexts, services, and utilities. Firebase collections are used for `users`, `orders`, `messages`, `verifications`, and `subscriptions`. Security is managed via Firebase Authentication and Firestore Security Rules. Client-side form validation is implemented, and all asynchronous operations include loading indicators. 
+
+**Firestore Query Optimization**: Queries are simplified to avoid composite index requirements - complex queries using multiple where() + orderBy() clauses have been replaced with simple queries, with sorting and filtering handled client-side (e.g., ChatNotifications.js).
+
+**Recent Changes (Nov 20, 2025)**:
+- Added ResponseModal for manufacturer order responses
+- Implemented ImageGallerySection for expandable verification photo galleries
+- Created DialogContext + ConfirmDialog for custom in-app modals
+- Fixed Firestore composite index errors in ChatNotifications.js
+- Fixed ResponseModal to use currentUser.displayName/email fallbacks
+- Fixed DialogContext stale state closures with functional updates
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage
