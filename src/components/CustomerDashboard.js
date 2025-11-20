@@ -16,7 +16,7 @@ import ResponsesModal from './ResponsesModal';
  */
 const CustomerDashboard = () => {
   const { currentUser } = useAuth();
-  const [activeTab, setActiveTab] = useState('orders');
+  const [activeTab, setActiveTab] = useState('my-orders');
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [successMessage, setSuccessMessage] = useState('');
@@ -105,8 +105,8 @@ const CustomerDashboard = () => {
       <div className="hidden md:block border-b border-gray-200 mb-6">
         <nav className="-mb-px flex space-x-8">
           {[
-            { id: 'orders', name: 'Заказы', icon: '📋' },
             { id: 'my-orders', name: 'Мои заказы', icon: '🔧' },
+            { id: 'manufacturers', name: 'Поставщики', icon: '🏭' },
             { id: 'profile', name: 'Профиль', icon: '👤' }
           ].map((tab) => (
             <button
@@ -140,16 +140,6 @@ const CustomerDashboard = () => {
 
       {/* Tab Content */}
       <div className="mb-20 md:mb-0">
-        {activeTab === 'orders' && (
-          <CreateOrderForm 
-            onSuccess={(message) => {
-              setSuccessMessage(message || '✅ Заказ успешно создан!');
-              setActiveTab('my-orders');
-              loadOrders();
-              setTimeout(() => setSuccessMessage(''), 10000);
-            }}
-          />
-        )}
         {activeTab === 'my-orders' && (
           <OrdersList 
             orders={orders} 
@@ -158,8 +148,21 @@ const CustomerDashboard = () => {
             onOpenChat={(order) => setChatModal({ isOpen: true, order })}
             onEditOrder={(order) => setEditModal({ isOpen: true, order })}
             onViewResponses={(order) => setResponsesModal({ isOpen: true, order })}
+            onCreateOrder={() => setActiveTab('create-order')}
           />
         )}
+        {activeTab === 'create-order' && (
+          <CreateOrderForm 
+            onSuccess={(message) => {
+              setSuccessMessage(message || '✅ Заказ успешно создан!');
+              setActiveTab('my-orders');
+              loadOrders();
+              setTimeout(() => setSuccessMessage(''), 10000);
+            }}
+            onCancel={() => setActiveTab('my-orders')}
+          />
+        )}
+        {activeTab === 'manufacturers' && <ManufacturersList />}
         {activeTab === 'profile' && <ProfileSection profileSection={profileSection} setProfileSection={setProfileSection} />}
       </div>
 
@@ -167,8 +170,8 @@ const CustomerDashboard = () => {
       <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-50">
         <nav className="flex justify-around">
           {[
-            { id: 'orders', name: 'Заказы', icon: '📋' },
             { id: 'my-orders', name: 'Мои заказы', icon: '🔧' },
+            { id: 'manufacturers', name: 'Поставщики', icon: '🏭' },
             { id: 'profile', name: 'Профиль', icon: '👤' }
           ].map((tab) => (
             <button
@@ -237,7 +240,9 @@ const CustomerDashboard = () => {
  * @param {Function} onRefresh - Функция обновления списка
  * @param {Function} onOpenChat - Функция открытия чата
  */
-const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onViewResponses }) => {
+const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onViewResponses, onCreateOrder }) => {
+  const [selectedOrder, setSelectedOrder] = useState(null);
+
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -257,11 +262,16 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
         <p className="text-gray-600 mb-4">
           Создайте ваш первый заказ, чтобы найти производителя
         </p>
-        <button onClick={onRefresh} className="btn-secondary">
-          🔄 Обновить
+        <button onClick={onCreateOrder} className="btn-primary">
+          ➕ Создать заказ
         </button>
       </div>
     );
+  }
+
+  // Если выбран заказ - показываем детальный просмотр
+  if (selectedOrder) {
+    return <OrderDetail order={selectedOrder} onBack={() => setSelectedOrder(null)} onOpenChat={onOpenChat} onEditOrder={onEditOrder} onViewResponses={onViewResponses} />;
   }
 
   return (
@@ -270,95 +280,169 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
         <h3 className="text-lg font-semibold text-gray-900">
           Мои заказы ({orders.length})
         </h3>
-        <button onClick={onRefresh} className="btn-secondary text-sm">
-          🔄 Обновить
+        <button onClick={onCreateOrder} className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex items-center">
+          ➕ <span className="ml-2 hidden sm:inline">Создать заказ</span>
         </button>
       </div>
 
-      {orders.map((order) => (
-        <div key={order.id} className="card hover:shadow-lg transition duration-200">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                <h3 className="text-base sm:text-lg font-semibold text-gray-900">{order.title}</h3>
-                {order.priority === 'high' && (
-                  <span className="px-2 py-1 bg-red-100 text-red-600 text-xs rounded-full whitespace-nowrap">
-                    ⚡ Срочно
+      {/* Компактный список заказов */}
+      <div className="space-y-2">
+        {orders.map((order) => (
+          <div 
+            key={order.id} 
+            className="card hover:shadow-md transition duration-200 cursor-pointer"
+            onClick={() => setSelectedOrder(order)}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 mb-1">
+                  <h3 className="text-sm sm:text-base font-semibold text-gray-900 truncate">{order.title}</h3>
+                  {order.priority === 'high' && (
+                    <span className="px-2 py-0.5 bg-red-100 text-red-600 text-xs rounded-full whitespace-nowrap">⚡</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3 text-xs text-gray-600">
+                  <span>{order.category}</span>
+                  <span>•</span>
+                  <span>{order.quantity} шт.</span>
+                  {order.responseCount > 0 && (
+                    <>
+                      <span>•</span>
+                      <span className="text-purple-600 font-medium">📩 {order.responseCount}</span>
+                    </>
+                  )}
+                </div>
+              </div>
+              
+              <div className="flex items-center gap-3 ml-4">
+                {order.selectedResponse?.proposedPrice && (
+                  <span className="text-sm font-bold text-gray-900 hidden sm:block">
+                    {order.selectedResponse.proposedPrice.toLocaleString()} ₸
                   </span>
                 )}
-              </div>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-4 text-xs sm:text-sm text-gray-600 mb-2">
-                <p><strong>Количество:</strong> {order.quantity} шт.</p>
-                <p><strong>Категория:</strong> {order.category}</p>
-                <p><strong>Регион:</strong> {order.region}</p>
-                <p><strong>Срок:</strong> {order.deadline}</p>
-              </div>
-
-              {order.selectedManufacturerName && (
-                <p className="text-xs sm:text-sm text-gray-600 mb-2">
-                  <strong>Производитель:</strong> {order.selectedManufacturerName}
-                </p>
-              )}
-
-              <p className="text-xs sm:text-sm text-gray-600">
-                <strong>Откликов:</strong> {order.responseCount}
-              </p>
-            </div>
-            
-            <div className="flex flex-col items-end space-y-2">
-              <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusStyles(order.status)}`}>
-                {getStatusText(order.status)}
-              </span>
-              
-              {order.selectedResponse?.proposedPrice && (
-                <span className="text-lg font-bold text-gray-900">
-                  {order.selectedResponse.proposedPrice.toLocaleString()} сом
+                <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusStyles(order.status)}`}>
+                  {getStatusText(order.status)}
                 </span>
-              )}
-              
-              {order.budget && !order.selectedResponse && (
-                <span className="text-sm text-gray-500">
-                  Бюджет: {order.budget.toLocaleString()} сом
-                </span>
-              )}
-              
-              <div className="flex flex-col space-y-2">
-                {/* Показываем кнопку чата только если есть выбранный производитель */}
-                {order.selectedManufacturerId && (
-                  <button 
-                    onClick={() => onOpenChat(order)}
-                    className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
-                  >
-                    💬 Открыть чат
-                  </button>
-                )}
-                {/* Показываем кнопку редактирования только для открытых заказов */}
-                {order.status === 'open' && onEditOrder && (
-                  <button 
-                    onClick={() => onEditOrder(order)}
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
-                  >
-                    ✏️ Редактировать
-                  </button>
-                )}
-                {/* Показываем кнопку откликов только для заказов с откликами */}
-                {order.responseCount > 0 && onViewResponses && (
-                  <button 
-                    onClick={() => onViewResponses(order)}
-                    className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
-                  >
-                    📩 Отклики ({order.responseCount})
-                  </button>
-                )}
-                <button className="btn-primary text-sm">
-                  📋 Подробнее
-                </button>
               </div>
             </div>
           </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Компонент детального просмотра заказа
+ */
+const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses }) => {
+  return (
+    <div className="space-y-4">
+      <button onClick={onBack} className="text-blue-600 hover:text-blue-700 flex items-center mb-4">
+        ← Назад к списку
+      </button>
+
+      <div className="card">
+        <div className="flex flex-wrap items-center gap-2 mb-4">
+          <h2 className="text-2xl font-bold text-gray-900">{order.title}</h2>
+          {order.priority === 'high' && (
+            <span className="px-3 py-1 bg-red-100 text-red-600 text-sm rounded-full whitespace-nowrap">
+              ⚡ Срочно
+            </span>
+          )}
+          <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
+            {getStatusText(order.status)}
+          </span>
         </div>
-      ))}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+          <div>
+            <label className="text-sm font-medium text-gray-600">Количество</label>
+            <p className="text-lg text-gray-900">{order.quantity} шт.</p>
+          </div>
+          <div>
+            <label className="text-sm font-medium text-gray-600">Категория</label>
+            <p className="text-lg text-gray-900">{order.category}</p>
+          </div>
+          <div>
+            <label className="text-sm font-medium text-gray-600">Регион</label>
+            <p className="text-lg text-gray-900">{order.region}</p>
+          </div>
+          <div>
+            <label className="text-sm font-medium text-gray-600">Срок выполнения</label>
+            <p className="text-lg text-gray-900">{order.deadline}</p>
+          </div>
+          {order.budget && (
+            <div>
+              <label className="text-sm font-medium text-gray-600">Бюджет</label>
+              <p className="text-lg text-gray-900">{order.budget.toLocaleString()} ₸</p>
+            </div>
+          )}
+          {order.selectedManufacturerName && (
+            <div>
+              <label className="text-sm font-medium text-gray-600">Производитель</label>
+              <p className="text-lg text-gray-900">{order.selectedManufacturerName}</p>
+            </div>
+          )}
+          {order.selectedResponse?.proposedPrice && (
+            <div>
+              <label className="text-sm font-medium text-gray-600">Согласованная цена</label>
+              <p className="text-lg font-bold text-green-600">{order.selectedResponse.proposedPrice.toLocaleString()} ₸</p>
+            </div>
+          )}
+          <div>
+            <label className="text-sm font-medium text-gray-600">Откликов</label>
+            <p className="text-lg text-gray-900">{order.responseCount}</p>
+          </div>
+        </div>
+
+        {order.description && (
+          <div className="mb-4">
+            <label className="text-sm font-medium text-gray-600">Описание</label>
+            <p className="text-gray-900 mt-1">{order.description}</p>
+          </div>
+        )}
+
+        {/* Изображения заказа */}
+        {order.images && order.images.length > 0 && (
+          <div className="mb-4">
+            <label className="text-sm font-medium text-gray-600 mb-2 block">Изображения</label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+              {order.images.map((img, idx) => (
+                <img key={idx} src={img} alt={`Изображение ${idx + 1}`} className="w-full h-32 object-cover rounded-lg" />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Кнопки действий */}
+        <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-gray-200">
+          {order.selectedManufacturerId && (
+            <button 
+              onClick={() => onOpenChat(order)}
+              className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1"
+            >
+              💬 Открыть чат
+            </button>
+          )}
+          {order.status === 'open' && onEditOrder && (
+            <button 
+              onClick={() => onEditOrder(order)}
+              className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1"
+            >
+              ✏️ Редактировать
+            </button>
+          )}
+          {order.responseCount > 0 && onViewResponses && (
+            <button 
+              onClick={() => onViewResponses(order)}
+              className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1"
+            >
+              📩 Посмотреть отклики ({order.responseCount})
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 };
@@ -538,11 +622,71 @@ const Messages = ({ orders, loading, onOpenChat }) => {
  */
 const ProfileSection = ({ profileSection, setProfileSection }) => {
   const { currentUser, logout } = useAuth();
+  const [editMode, setEditMode] = useState(false);
+  const [formData, setFormData] = useState({
+    monthlyRevenue: currentUser?.monthlyRevenue || '',
+    sellingCategories: currentUser?.sellingCategories || [],
+    marketplaceLink: currentUser?.marketplaceLink || ''
+  });
+  const [saving, setSaving] = useState(false);
+
+  const categoryOptions = [
+    'Одежда',
+    'Обувь',
+    'Аксессуары',
+    'Детская одежда',
+    'Спортивная одежда',
+    'Домашний текстиль',
+    'Нижнее белье',
+    'Верхняя одежда',
+    'Другое'
+  ];
+
+  const handleSaveProfile = async () => {
+    try {
+      setSaving(true);
+      const { doc, updateDoc } = await import('firebase/firestore');
+      const { db } = await import('../firebase');
+      
+      await updateDoc(doc(db, 'users', currentUser.uid), {
+        monthlyRevenue: formData.monthlyRevenue,
+        sellingCategories: formData.sellingCategories,
+        marketplaceLink: formData.marketplaceLink
+      });
+      
+      setEditMode(false);
+      alert('✅ Профиль успешно обновлен!');
+    } catch (error) {
+      console.error('Ошибка сохранения профиля:', error);
+      alert('❌ Не удалось сохранить профиль');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleCategory = (category) => {
+    setFormData(prev => ({
+      ...prev,
+      sellingCategories: prev.sellingCategories.includes(category)
+        ? prev.sellingCategories.filter(c => c !== category)
+        : [...prev.sellingCategories, category]
+    }));
+  };
 
   return (
     <div className="max-w-2xl mx-auto">
       <div className="card">
-        <h2 className="text-2xl font-bold text-gray-900 mb-6">Профиль</h2>
+        <div className="flex justify-between items-center mb-6">
+          <h2 className="text-2xl font-bold text-gray-900">Профиль заказчика</h2>
+          {!editMode && (
+            <button
+              onClick={() => setEditMode(true)}
+              className="text-blue-600 hover:text-blue-700 font-medium"
+            >
+              ✏️ Редактировать
+            </button>
+          )}
+        </div>
         
         <div className="space-y-4">
           <div>
@@ -554,11 +698,127 @@ const ProfileSection = ({ profileSection, setProfileSection }) => {
             <label className="text-sm font-medium text-gray-600">Email</label>
             <p className="text-lg text-gray-900">{currentUser?.email}</p>
           </div>
-          
-          <div>
-            <label className="text-sm font-medium text-gray-600">Тип аккаунта</label>
-            <p className="text-lg text-gray-900">Заказчик</p>
+
+          <div className="pt-4 border-t border-gray-200">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">Информация о бизнесе</h3>
+            
+            {/* Оборот в месяц */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium text-gray-600 mb-2">
+                Оборот в месяц (₸)
+              </label>
+              {editMode ? (
+                <input
+                  type="number"
+                  value={formData.monthlyRevenue}
+                  onChange={(e) => setFormData({ ...formData, monthlyRevenue: e.target.value })}
+                  className="input-field"
+                  placeholder="Например: 1000000"
+                />
+              ) : (
+                <p className="text-lg text-gray-900">
+                  {currentUser?.monthlyRevenue 
+                    ? `${parseInt(currentUser.monthlyRevenue).toLocaleString()} ₸`
+                    : 'Не указано'
+                  }
+                </p>
+              )}
+            </div>
+
+            {/* Категории товаров */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium text-gray-600 mb-2">
+                Что вы продаёте (категории)
+              </label>
+              {editMode ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {categoryOptions.map((category) => (
+                    <button
+                      key={category}
+                      onClick={() => toggleCategory(category)}
+                      className={`${
+                        formData.sellingCategories.includes(category)
+                          ? 'bg-blue-100 text-blue-700 border-blue-300'
+                          : 'bg-gray-50 text-gray-700 border-gray-200'
+                      } border-2 rounded-lg px-3 py-2 text-sm font-medium transition duration-200`}
+                    >
+                      {formData.sellingCategories.includes(category) && '✓ '}
+                      {category}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {currentUser?.sellingCategories && currentUser.sellingCategories.length > 0 ? (
+                    currentUser.sellingCategories.map((category, idx) => (
+                      <span key={idx} className="bg-blue-100 text-blue-700 px-3 py-1 rounded-full text-sm">
+                        {category}
+                      </span>
+                    ))
+                  ) : (
+                    <p className="text-gray-500">Не указано</p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Ссылка на маркетплейс */}
+            <div className="mb-4">
+              <label className="block text-sm font-medium text-gray-600 mb-2">
+                Ссылка на личный кабинет маркетплейса или сайт
+              </label>
+              {editMode ? (
+                <input
+                  type="url"
+                  value={formData.marketplaceLink}
+                  onChange={(e) => setFormData({ ...formData, marketplaceLink: e.target.value })}
+                  className="input-field"
+                  placeholder="https://..."
+                />
+              ) : (
+                <p className="text-lg text-gray-900">
+                  {currentUser?.marketplaceLink ? (
+                    <a 
+                      href={currentUser.marketplaceLink} 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:text-blue-700 hover:underline"
+                    >
+                      {currentUser.marketplaceLink}
+                    </a>
+                  ) : (
+                    'Не указано'
+                  )}
+                </p>
+              )}
+            </div>
           </div>
+
+          {editMode && (
+            <div className="flex gap-3 pt-4 border-t border-gray-200">
+              <button
+                onClick={() => {
+                  setEditMode(false);
+                  setFormData({
+                    monthlyRevenue: currentUser?.monthlyRevenue || '',
+                    sellingCategories: currentUser?.sellingCategories || [],
+                    marketplaceLink: currentUser?.marketplaceLink || ''
+                  });
+                }}
+                className="flex-1 btn-secondary"
+                disabled={saving}
+              >
+                Отмена
+              </button>
+              <button
+                onClick={handleSaveProfile}
+                className="flex-1 btn-primary"
+                disabled={saving}
+              >
+                {saving ? 'Сохранение...' : '💾 Сохранить'}
+              </button>
+            </div>
+          )}
           
           <div className="pt-4 border-t border-gray-200">
             <button

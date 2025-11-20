@@ -89,12 +89,15 @@ service cloud.firestore {
           get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.selectedManufacturerId == request.auth.uid))
       );
       
-      // Создание: участники заказа могут отправлять сообщения
+      // Создание: участники заказа могут отправлять сообщения + админ + тестеры
       allow create: if isAuthenticated() && 
                        request.resource.data.senderId == request.auth.uid &&
-                       exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
-                       (get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.customerId == request.auth.uid ||
-                        get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.selectedManufacturerId == request.auth.uid);
+                       (isAdmin() ||
+                        hasRole('tester_customer') ||
+                        hasRole('tester_manufacturer') ||
+                        (exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
+                         (get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.customerId == request.auth.uid ||
+                          get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.selectedManufacturerId == request.auth.uid)));
       
       // Обновление: отправитель может пометить как прочитанное или админ
       allow update: if isAdmin() || 
