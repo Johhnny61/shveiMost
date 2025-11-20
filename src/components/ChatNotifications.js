@@ -16,10 +16,10 @@ const ChatNotifications = ({ className = '' }) => {
   useEffect(() => {
     if (!currentUser?.uid) return;
 
-    // Подписываемся на непрочитанные сообщения где текущий пользователь НЕ отправитель
+    // Подписываемся на непрочитанные сообщения
+    // Фильтрация по senderId происходит на клиенте чтобы избежать сложного индекса
     const q = query(
       collection(db, 'messages'),
-      where('senderId', '!=', currentUser.uid),
       where('isRead', '==', false),
       orderBy('timestamp', 'desc')
     );
@@ -28,11 +28,14 @@ const ChatNotifications = ({ className = '' }) => {
       const messages = [];
       querySnapshot.forEach((doc) => {
         const data = doc.data();
-        messages.push({
-          id: doc.id,
-          ...data,
-          timestamp: data.timestamp?.toDate() || new Date()
-        });
+        // Фильтруем на клиенте: только чужие сообщения
+        if (data.senderId !== currentUser.uid) {
+          messages.push({
+            id: doc.id,
+            ...data,
+            timestamp: data.timestamp?.toDate() || new Date()
+          });
+        }
       });
 
       setRecentMessages(messages);
@@ -68,9 +71,10 @@ export const ChatNotificationsList = ({ onMessageClick, onClose }) => {
   useEffect(() => {
     if (!currentUser?.uid) return;
 
+    // Подписываемся на непрочитанные сообщения
+    // Фильтрация по senderId происходит на клиенте чтобы избежать сложного индекса
     const q = query(
       collection(db, 'messages'),
-      where('senderId', '!=', currentUser.uid),
       where('isRead', '==', false),
       orderBy('timestamp', 'desc')
     );
@@ -79,12 +83,15 @@ export const ChatNotificationsList = ({ onMessageClick, onClose }) => {
       const messages = [];
       querySnapshot.forEach((doc) => {
         const data = doc.data();
-        messages.push({
-          id: doc.id,
-          ...data,
-          timestamp: data.timestamp?.toDate() || new Date(),
-          timeString: data.timestamp?.toDate()?.toLocaleString('ru-RU') || 'Только что'
-        });
+        // Фильтруем на клиенте: только чужие сообщения
+        if (data.senderId !== currentUser.uid) {
+          messages.push({
+            id: doc.id,
+            ...data,
+            timestamp: data.timestamp?.toDate() || new Date(),
+            timeString: data.timestamp?.toDate()?.toLocaleString('ru-RU') || 'Только что'
+          });
+        }
       });
 
       setRecentMessages(messages.slice(0, 10)); // Показываем только последние 10

@@ -260,6 +260,18 @@ const ManufacturerDashboard = () => {
         orderId={chatModal.order?.id}
         orderData={chatModal.order}
       />
+
+      {/* Модальное окно верификации */}
+      {showVerificationForm && (
+        <VerificationForm
+          onClose={() => setShowVerificationForm(false)}
+          onSuccess={() => {
+            setShowVerificationForm(false);
+            setSuccessMessage('Заявка на верификацию отправлена! Она будет рассмотрена в течение 24-48 часов.');
+            setTimeout(() => setSuccessMessage(''), 5000);
+          }}
+        />
+      )}
     </div>
   );
 };
@@ -752,17 +764,6 @@ const SubscriptionTab = ({ setShowVerificationForm }) => {
           onSuccess={() => {
             setShowPaymentModal(false);
             alert('Заявка на оплату отправлена!');
-          }}
-        />
-      )}
-
-      {/* Модальное окно верификации */}
-      {showVerificationForm && (
-        <VerificationForm
-          onClose={() => setShowVerificationForm(false)}
-          onSuccess={() => {
-            setShowVerificationForm(false);
-            // Можно добавить обновление состояния пользователя
           }}
         />
       )}

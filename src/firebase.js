@@ -23,6 +23,11 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
-export const analytics = getAnalytics(app);
+
+// Initialize Analytics only if measurementId is provided and we're in a browser context
+export const analytics = 
+  firebaseConfig.measurementId && typeof window !== 'undefined' 
+    ? getAnalytics(app) 
+    : null;
 
 export default app;

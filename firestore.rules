@@ -51,21 +51,25 @@ service cloud.firestore {
 
     // === ЗАКАЗЫ ===
     match /orders/{orderId} {
-      // Чтение: заказчик видит свои заказы, производители - открытые + свои в работе, админ - все
+      // Чтение: заказчик видит свои заказы, производители - открытые + свои в работе, админ - все, тестеры - все
       allow read: if isAuthenticated() && (
         isAdmin() ||
+        hasRole('tester_customer') ||
+        hasRole('tester_manufacturer') ||
         resource.data.customerId == request.auth.uid ||
-        (resource.data.status == 'open' && isManufacturer()) ||
+        (resource.data.status == 'open' && (isManufacturer() || hasRole('tester_manufacturer'))) ||
         (resource.data.selectedManufacturerId == request.auth.uid)
       );
       
-      // Создание: только заказчики могут создавать заказы
-      allow create: if isCustomer() && 
+      // Создание: заказчики и тестеры могут создавать заказы
+      allow create: if (isCustomer() || hasRole('tester_customer')) && 
                        request.resource.data.customerId == request.auth.uid &&
                        request.resource.data.keys().hasAll(['title', 'category', 'quantity', 'description']);
       
-      // Обновление: заказчик может обновлять свои заказы, производитель - выбранные заказы, админ - любые
+      // Обновление: заказчик может обновлять свои заказы, производитель - выбранные заказы, админ - любые, тестеры - любые
       allow update: if isAdmin() || 
+                       hasRole('tester_customer') ||
+                       hasRole('tester_manufacturer') ||
                        (isCustomer() && resource.data.customerId == request.auth.uid) ||
                        (isManufacturer() && resource.data.selectedManufacturerId == request.auth.uid);
       
@@ -73,34 +77,43 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // === ЧАТ СООБЩЕНИЯ В ЗАКАЗАХ ===
-    match /orders/{orderId}/chats/{chatId} {
-      // Чтение: участники заказа (заказчик + выбранный производитель) + админ
+    // === ЧАТ СООБЩЕНИЯ (Top-level коллекция) ===
+    match /messages/{messageId} {
+      // Чтение: участники заказа (заказчик + выбранный производитель) + админ + тестеры
       allow read: if isAuthenticated() && (
         isAdmin() ||
-        get(/databases/$(database)/documents/orders/$(orderId)).data.customerId == request.auth.uid ||
-        get(/databases/$(database)/documents/orders/$(orderId)).data.selectedManufacturerId == request.auth.uid
+        hasRole('tester_customer') ||
+        hasRole('tester_manufacturer') ||
+        (exists(/databases/$(database)/documents/orders/$(resource.data.orderId)) &&
+         (get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.customerId == request.auth.uid ||
+          get(/databases/$(database)/documents/orders/$(resource.data.orderId)).data.selectedManufacturerId == request.auth.uid))
       );
       
       // Создание: участники заказа могут отправлять сообщения
       allow create: if isAuthenticated() && 
-                       request.resource.data.senderId == request.auth.uid && (
-        get(/databases/$(database)/documents/orders/$(orderId)).data.customerId == request.auth.uid ||
-        get(/databases/$(database)/documents/orders/$(orderId)).data.selectedManufacturerId == request.auth.uid
-      );
+                       request.resource.data.senderId == request.auth.uid &&
+                       exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId)) &&
+                       (get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.customerId == request.auth.uid ||
+                        get(/databases/$(database)/documents/orders/$(request.resource.data.orderId)).data.selectedManufacturerId == request.auth.uid);
       
-      // Обновление и удаление: только админ
-      allow update, delete: if isAdmin();
+      // Обновление: отправитель может пометить как прочитанное или админ
+      allow update: if isAdmin() || 
+                       (isAuthenticated() && resource.data.senderId == request.auth.uid);
+      
+      // Удаление: только админ
+      allow delete: if isAdmin();
     }
 
     // === ЗАЯВКИ НА ВЕРИФИКАЦИЮ ===
     match /verification_requests/{requestId} {
-      // Чтение: владелец заявки + админ
+      // Чтение: владелец заявки + админ + тестеры
       allow read: if isAdmin() || 
+                     hasRole('tester_manufacturer') ||
+                     hasRole('tester_customer') ||
                      resource.data.userId == request.auth.uid;
       
-      // Создание: только производители могут подавать заявки
-      allow create: if isManufacturer() && 
+      // Создание: производители и тестеры могут подавать заявки
+      allow create: if (isManufacturer() || hasRole('tester_manufacturer')) && 
                        request.resource.data.userId == request.auth.uid &&
                        request.resource.data.keys().hasAll(['manufacturerName', 'email', 'phone']);
       
@@ -113,12 +126,14 @@ service cloud.firestore {
 
     // === ЗАЯВКИ НА ОПЛАТУ ПОДПИСОК ===
     match /payment_requests/{paymentId} {
-      // Чтение: владелец заявки + админ
+      // Чтение: владелец заявки + админ + тестеры
       allow read: if isAdmin() || 
+                     hasRole('tester_manufacturer') ||
+                     hasRole('tester_customer') ||
                      resource.data.userId == request.auth.uid;
       
-      // Создание: только производители могут подавать заявки на оплату
-      allow create: if isManufacturer() && 
+      // Создание: производители и тестеры могут подавать заявки на оплату
+      allow create: if (isManufacturer() || hasRole('tester_manufacturer')) && 
                        request.resource.data.userId == request.auth.uid &&
                        request.resource.data.keys().hasAll(['amount', 'period', 'receiptUrl']);
       
