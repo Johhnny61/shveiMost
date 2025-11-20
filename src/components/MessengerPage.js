@@ -10,7 +10,7 @@ import {
   formatFileSize,
   getFileIcon
 } from '../services/chatService';
-import { collection, query, where, onSnapshot, getDocs } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, getDocs, doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 
 const MessengerPage = () => {
@@ -18,6 +18,8 @@ const MessengerPage = () => {
   const navigate = useNavigate();
   const [chats, setChats] = useState([]);
   const [selectedChat, setSelectedChat] = useState(null);
+  const [orderDetails, setOrderDetails] = useState(null);
+  const [loadingOrderDetails, setLoadingOrderDetails] = useState(false);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState('');
   const [loading, setLoading] = useState(true);
@@ -42,15 +44,31 @@ const MessengerPage = () => {
     });
 
     // Помечаем сообщения как прочитанные и обновляем список чатов
-    markMessagesAsRead(selectedChat.orderId, currentUser.uid).then(() => {
-      // Даем время на обновление в Firestore, затем перезагружаем список чатов
-      setTimeout(() => {
-        loadChats();
-      }, 500);
-    });
+    // НЕ помечаем как прочитанные для админа в direct чатах (чтобы не мешать пользователю)
+    const isAdminDirectChat = currentUser.role === 'admin' && 
+                               (selectedChat.isDirect || selectedChat.orderId?.startsWith('direct_'));
+    
+    if (!isAdminDirectChat) {
+      markMessagesAsRead(selectedChat.orderId, currentUser.uid).then(() => {
+        // Даем время на обновление в Firestore, затем перезагружаем список чатов
+        setTimeout(() => {
+          loadChats();
+        }, 500);
+      });
+    }
     
     return () => unsubscribe();
   }, [selectedChat, currentUser]);
+
+  // Загружаем детали заказа когда выбран чат (не direct)
+  useEffect(() => {
+    if (!selectedChat || selectedChat.isDirect || selectedChat.orderId.startsWith('direct_')) {
+      setOrderDetails(null);
+      return;
+    }
+    
+    loadOrderDetails(selectedChat.orderId);
+  }, [selectedChat]);
 
   const loadChats = async () => {
     try {
@@ -250,6 +268,28 @@ const MessengerPage = () => {
     }
   };
 
+  const loadOrderDetails = async (orderId) => {
+    try {
+      setLoadingOrderDetails(true);
+      const orderDoc = await getDoc(doc(db, 'orders', orderId));
+      
+      if (orderDoc.exists()) {
+        const orderData = orderDoc.data();
+        setOrderDetails({
+          id: orderDoc.id,
+          ...orderData
+        });
+      } else {
+        setOrderDetails(null);
+      }
+      setLoadingOrderDetails(false);
+    } catch (error) {
+      console.error('Ошибка загрузки деталей заказа:', error);
+      setOrderDetails(null);
+      setLoadingOrderDetails(false);
+    }
+  };
+
   const loadAllUsers = async () => {
     try {
       setLoadingUsers(true);
@@ -397,10 +437,11 @@ const MessengerPage = () => {
         </div>
       </div>
 
-      <div className="flex-1 flex flex-col hidden md:flex">
-        {selectedChat ? (
-          <>
-            <div className="bg-white border-b border-gray-200 p-4 flex items-center justify-between">
+      <div className="flex-1 flex hidden md:flex">
+        <div className="flex-1 flex flex-col">
+          {selectedChat ? (
+            <>
+              <div className="bg-white border-b border-gray-200 p-4 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-semibold">
                   {selectedChat.otherPartyName.charAt(0).toUpperCase()}
@@ -436,11 +477,20 @@ const MessengerPage = () => {
             <div className="flex-1 overflow-y-auto p-4 bg-gray-50">
               {messages.map((msg) => {
                 const isOwn = msg.senderId === currentUser.uid;
+                const isAdminChat = selectedChat?.isDirect || selectedChat?.orderId?.startsWith('direct_');
+                const isAdminMessage = msg.senderRole === 'admin' || msg.senderId === currentUser.uid && currentUser.role === 'admin';
+                
+                // В админ-чатах: синий для админа, серый для пользователя
+                // В обычных чатах: синий для своих, белый для чужих
+                const messageColor = isAdminChat
+                  ? (isAdminMessage ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-900')
+                  : (isOwn ? 'bg-blue-600 text-white' : 'bg-white');
+                
                 return (
                   <div key={msg.id} className={`mb-4 flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`max-w-xs lg:max-w-md ${isOwn ? 'bg-blue-600 text-white' : 'bg-white'} rounded-lg px-4 py-2 shadow`}>
+                    <div className={`max-w-xs lg:max-w-md ${messageColor} rounded-lg px-4 py-2 shadow`}>
                       {!isOwn && (
-                        <p className="text-xs font-semibold mb-1 text-blue-600">{msg.senderName}</p>
+                        <p className={`text-xs font-semibold mb-1 ${isAdminMessage ? 'text-blue-100' : 'text-blue-600'}`}>{msg.senderName}</p>
                       )}
                       {msg.type === 'text' && <p className="break-words">{msg.message}</p>}
                       {msg.type === 'image' && (
@@ -496,6 +546,12 @@ const MessengerPage = () => {
             </div>
           </div>
         )}
+        </div>
+        
+        {/* Панель с деталями заказа */}
+        {selectedChat && !selectedChat.isDirect && !selectedChat.orderId?.startsWith('direct_') && (
+          <OrderDetailsPanel order={orderDetails} loading={loadingOrderDetails} />
+        )}
       </div>
 
       {selectedChat && (
@@ -539,9 +595,18 @@ const MessengerPage = () => {
           <div className="flex-1 overflow-y-auto p-4 bg-gray-50">
             {messages.map((msg) => {
               const isOwn = msg.senderId === currentUser.uid;
+              const isAdminChat = selectedChat?.isDirect || selectedChat?.orderId?.startsWith('direct_');
+              const isAdminMessage = msg.senderRole === 'admin' || msg.senderId === currentUser.uid && currentUser.role === 'admin';
+              
+              // В админ-чатах: синий для админа, серый для пользователя
+              // В обычных чатах: синий для своих, белый для чужих
+              const messageColor = isAdminChat
+                ? (isAdminMessage ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-900')
+                : (isOwn ? 'bg-blue-600 text-white' : 'bg-white');
+              
               return (
                 <div key={msg.id} className={`mb-4 flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
-                  <div className={`max-w-xs ${isOwn ? 'bg-blue-600 text-white' : 'bg-white'} rounded-lg px-4 py-2 shadow`}>
+                  <div className={`max-w-xs ${messageColor} rounded-lg px-4 py-2 shadow`}>
                     {!isOwn && (
                       <p className="text-xs font-semibold mb-1 text-blue-600">{msg.senderName}</p>
                     )}
@@ -652,6 +717,134 @@ const MessengerPage = () => {
           </div>
         </div>
       )}
+    </div>
+  );
+};
+
+// Компонент панели с деталями заказа
+const OrderDetailsPanel = ({ order, loading }) => {
+  if (loading) {
+    return (
+      <div className="w-80 border-l border-gray-200 bg-gray-50 p-4 overflow-y-auto hidden lg:block">
+        <div className="text-center py-8">
+          <div className="w-8 h-8 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+          <p className="text-gray-600 text-sm">Загрузка...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!order) {
+    return null;
+  }
+
+  const formatDeadline = (timestamp) => {
+    if (!timestamp) return 'Не указан';
+    if (timestamp.toDate) {
+      return timestamp.toDate().toLocaleDateString('ru-RU');
+    }
+    return 'Не указан';
+  };
+
+  return (
+    <div className="w-80 border-l border-gray-200 bg-gray-50 overflow-y-auto hidden lg:block">
+      <div className="sticky top-0 bg-white border-b border-gray-200 p-4">
+        <h3 className="font-semibold text-gray-900">Детали заказа</h3>
+      </div>
+      
+      <div className="p-4 space-y-4">
+        {/* Фотографии заказа */}
+        {order.images && order.images.length > 0 && (
+          <div className="bg-white rounded-lg p-3 shadow-sm">
+            <h4 className="text-sm font-semibold text-gray-700 mb-3">📸 Фотографии ({order.images.length})</h4>
+            <div className="grid grid-cols-2 gap-2">
+              {order.images.map((img, index) => (
+                <img
+                  key={index}
+                  src={img}
+                  alt={`Фото ${index + 1}`}
+                  className="w-full h-24 object-cover rounded border border-gray-200 hover:scale-105 transition-transform cursor-pointer"
+                  onClick={() => window.open(img, '_blank')}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Основная информация */}
+        <div className="bg-white rounded-lg p-3 shadow-sm space-y-3">
+          <div>
+            <p className="text-xs text-gray-500 mb-1">Название</p>
+            <p className="font-semibold text-gray-900">{order.title}</p>
+          </div>
+
+          {order.description && (
+            <div>
+              <p className="text-xs text-gray-500 mb-1">Описание</p>
+              <p className="text-sm text-gray-700 whitespace-pre-wrap">{order.description}</p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <p className="text-xs text-gray-500 mb-1">💰 Бюджет</p>
+              <p className="font-semibold text-gray-900">{order.budget?.toLocaleString()} ₸</p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 mb-1">📦 Количество</p>
+              <p className="font-semibold text-gray-900">{order.quantity || 'Н/Д'}</p>
+            </div>
+          </div>
+
+          <div>
+            <p className="text-xs text-gray-500 mb-1">📅 Срок</p>
+            <p className="font-semibold text-gray-900">{formatDeadline(order.deadline)}</p>
+          </div>
+
+          {order.category && (
+            <div>
+              <p className="text-xs text-gray-500 mb-1">🏷️ Категория</p>
+              <p className="text-sm text-gray-700">{order.category}</p>
+            </div>
+          )}
+
+          <div>
+            <p className="text-xs text-gray-500 mb-1">📊 Статус</p>
+            <span className={`inline-block px-2 py-1 text-xs font-medium rounded ${
+              order.status === 'completed' ? 'bg-green-100 text-green-800' :
+              order.status === 'in_progress' ? 'bg-blue-100 text-blue-800' :
+              order.status === 'open' ? 'bg-yellow-100 text-yellow-800' :
+              'bg-gray-100 text-gray-800'
+            }`}>
+              {order.status === 'completed' ? 'Завершен' :
+               order.status === 'in_progress' ? 'В работе' :
+               order.status === 'open' ? 'Открыт' :
+               order.status}
+            </span>
+          </div>
+        </div>
+
+        {/* Принятый отклик (если есть) */}
+        {order.selectedResponse && (
+          <div className="bg-blue-50 rounded-lg p-3 shadow-sm space-y-2">
+            <h4 className="text-sm font-semibold text-blue-900 mb-2">✅ Принятый отклик</h4>
+            <div>
+              <p className="text-xs text-blue-700 mb-1">Цена</p>
+              <p className="font-semibold text-blue-900">{order.selectedResponse.proposedPrice?.toLocaleString()} ₸</p>
+            </div>
+            <div>
+              <p className="text-xs text-blue-700 mb-1">Срок</p>
+              <p className="font-semibold text-blue-900">{formatDeadline(order.selectedResponse.proposedDeadline)}</p>
+            </div>
+            {(order.selectedResponse.message || order.selectedResponse.comments) && (
+              <div>
+                <p className="text-xs text-blue-700 mb-1">Сообщение</p>
+                <p className="text-sm text-blue-800">{order.selectedResponse.message || order.selectedResponse.comments}</p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

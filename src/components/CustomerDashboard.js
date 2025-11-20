@@ -106,7 +106,7 @@ const CustomerDashboard = () => {
         <nav className="-mb-px flex space-x-8">
           {[
             { id: 'my-orders', name: 'Мои заказы', icon: '🔧' },
-            { id: 'manufacturers', name: 'Поставщики', icon: '🏭' },
+            { id: 'manufacturers', name: 'Производители', icon: '🏭' },
             { id: 'profile', name: 'Профиль', icon: '👤' }
           ].map((tab) => (
             <button
@@ -171,7 +171,7 @@ const CustomerDashboard = () => {
         <nav className="flex justify-around">
           {[
             { id: 'my-orders', name: 'Мои заказы', icon: '🔧' },
-            { id: 'manufacturers', name: 'Поставщики', icon: '🏭' },
+            { id: 'manufacturers', name: 'Производители', icon: '🏭' },
             { id: 'profile', name: 'Профиль', icon: '👤' }
           ].map((tab) => (
             <button

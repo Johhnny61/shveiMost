@@ -513,3 +513,121 @@ export const getStatusStyles = (status) => {
   
   return statusStyles[status] || 'bg-gray-100 text-gray-800';
 };
+
+/**
+ * Производственные статусы заказа (для производителя)
+ */
+export const PRODUCTION_STATUSES = {
+  AWAITING_PAYMENT: 'awaiting_payment',           // Ожидание предоплаты/полной оплаты
+  MATERIALS_PURCHASE: 'materials_purchase',       // Закупка материалов
+  PATTERN_DEVELOPMENT: 'pattern_development',     // Разработка лекала
+  CUTTING_PREP: 'cutting_prep',                   // Подготовка кроя
+  SEWING: 'sewing',                               // Пошив
+  QUALITY_CONTROL: 'quality_control',             // ОТК (Отдел технического контроля)
+  PACKAGING: 'packaging',                         // Упаковка
+  SHIPPED: 'shipped',                             // Отправка
+  AWAITING_FINAL_PAYMENT: 'awaiting_final_payment', // Ожидание полной оплаты
+  AWAITING_CONFIRMATION: 'awaiting_confirmation'  // Ожидание подтверждения заказчика
+};
+
+/**
+ * Получить текст производственного статуса
+ */
+export const getProductionStatusText = (status) => {
+  const texts = {
+    [PRODUCTION_STATUSES.AWAITING_PAYMENT]: '💰 Ожидание оплаты',
+    [PRODUCTION_STATUSES.MATERIALS_PURCHASE]: '🛒 Закупка материалов',
+    [PRODUCTION_STATUSES.PATTERN_DEVELOPMENT]: '📐 Разработка лекала',
+    [PRODUCTION_STATUSES.CUTTING_PREP]: '✂️ Подготовка кроя',
+    [PRODUCTION_STATUSES.SEWING]: '🧵 Пошив',
+    [PRODUCTION_STATUSES.QUALITY_CONTROL]: '✅ Контроль качества',
+    [PRODUCTION_STATUSES.PACKAGING]: '📦 Упаковка',
+    [PRODUCTION_STATUSES.SHIPPED]: '🚚 Отправлено',
+    [PRODUCTION_STATUSES.AWAITING_FINAL_PAYMENT]: '💵 Ожидание полной оплаты',
+    [PRODUCTION_STATUSES.AWAITING_CONFIRMATION]: '⏳ Ожидание подтверждения'
+  };
+  
+  return texts[status] || status;
+};
+
+/**
+ * Обновляет производственный статус заказа (только для производителя)
+ * @param {string} orderId - ID заказа
+ * @param {string} newStatus - Новый производственный статус
+ * @param {string} manufacturerId - ID производителя
+ * @returns {Promise<void>}
+ */
+export const updateProductionStatus = async (orderId, newStatus, manufacturerId) => {
+  try {
+    const orderRef = doc(db, 'orders', orderId);
+    const orderDoc = await getDoc(orderRef);
+    
+    if (!orderDoc.exists()) {
+      throw new Error('Заказ не найден');
+    }
+    
+    const orderData = orderDoc.data();
+    
+    // Проверяем что производитель является исполнителем
+    if (orderData.selectedManufacturerId !== manufacturerId) {
+      throw new Error('Только назначенный производитель может обновлять статус');
+    }
+    
+    // Обновляем статус
+    await updateDoc(orderRef, {
+      productionStatus: newStatus,
+      productionStatusUpdatedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      // Если статус "отправлено", меняем на ожидание подтверждения
+      ...(newStatus === PRODUCTION_STATUSES.SHIPPED && {
+        productionStatus: PRODUCTION_STATUSES.AWAITING_CONFIRMATION
+      })
+    });
+    
+    console.log('✅ Производственный статус обновлен:', newStatus);
+    
+  } catch (error) {
+    console.error('❌ Ошибка обновления производственного статуса:', error);
+    throw error;
+  }
+};
+
+/**
+ * Заказчик подтверждает получение заказа
+ * @param {string} orderId - ID заказа
+ * @param {string} customerId - ID заказчика
+ * @returns {Promise<void>}
+ */
+export const confirmOrderCompletion = async (orderId, customerId) => {
+  try {
+    const orderRef = doc(db, 'orders', orderId);
+    const orderDoc = await getDoc(orderRef);
+    
+    if (!orderDoc.exists()) {
+      throw new Error('Заказ не найден');
+    }
+    
+    const orderData = orderDoc.data();
+    
+    // Проверяем что это заказчик этого заказа
+    if (orderData.customerId !== customerId) {
+      throw new Error('Только заказчик может подтвердить получение');
+    }
+    
+    // Подтверждаем завершение
+    await updateDoc(orderRef, {
+      status: 'completed',
+      productionStatus: null,
+      completedAt: serverTimestamp(),
+      confirmedByCustomer: true,
+      confirmedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    
+    console.log('✅ Заказ подтвержден заказчиком');
+    
+  } catch (error) {
+    console.error('❌ Ошибка подтверждения заказа:', error);
+    throw error;
+  }
+};

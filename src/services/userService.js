@@ -27,15 +27,13 @@ export const getAllUsers = async (role = 'all') => {
   try {
     let q;
     if (role === 'all') {
-      q = query(
-        collection(db, 'users'),
-        orderBy('createdAt', 'desc')
-      );
+      // Получаем всех пользователей без сортировки
+      q = collection(db, 'users');
     } else {
+      // Простой запрос только с фильтрацией по роли (избегаем составного индекса)
       q = query(
         collection(db, 'users'),
-        where('role', '==', role),
-        orderBy('createdAt', 'desc')
+        where('role', '==', role)
       );
     }
 
@@ -48,12 +46,29 @@ export const getAllUsers = async (role = 'all') => {
         id: doc.id,
         ...data,
         createdAt: data.createdAt && typeof data.createdAt.toDate === 'function' 
-          ? data.createdAt.toDate().toLocaleDateString('ru-RU')
-          : data.createdAt || 'Не указано',
+          ? data.createdAt.toDate()
+          : data.createdAt || null,
         lastLoginAt: data.lastLoginAt && typeof data.lastLoginAt.toDate === 'function'
-          ? data.lastLoginAt.toDate().toLocaleDateString('ru-RU') 
-          : data.lastLoginAt || 'Никогда'
+          ? data.lastLoginAt.toDate() 
+          : data.lastLoginAt || null
       });
+    });
+
+    // Сортируем на клиенте
+    users.sort((a, b) => {
+      if (!a.createdAt) return 1;
+      if (!b.createdAt) return -1;
+      return b.createdAt - a.createdAt;
+    });
+
+    // Форматируем даты после сортировки
+    users.forEach(user => {
+      user.createdAt = user.createdAt 
+        ? user.createdAt.toLocaleDateString('ru-RU')
+        : 'Не указано';
+      user.lastLoginAt = user.lastLoginAt
+        ? user.lastLoginAt.toLocaleDateString('ru-RU')
+        : 'Никогда';
     });
 
     return users;
