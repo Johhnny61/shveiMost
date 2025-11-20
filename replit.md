@@ -68,6 +68,15 @@ The project directory is structured for modularity, separating components, conte
   - Architecture: Direct chats use format "direct_admin_${userId}" as orderId, bypassing order document requirements
   - **Admin "New Chat" Feature**: Added "➕ Новый чат" button for admin in MessengerPage header, opens modal with all users list, allows initiating direct chat with any user
   - **IMPORTANT**: Firestore rules must be manually deployed via Firebase Console for read receipts to work
+  - **OrderDetailsPanel (Nov 20, 2025)**: Desktop-only right panel in MessengerPage showing order photos, budget, deadline, description, quantity, category for manufacturers viewing order-based chats (not direct chats)
+  - **Admin Direct Chat Improvements (Nov 20, 2025)**: 
+    - Admin messages now display in blue, user messages in gray for clear visual distinction
+    - Admin no longer marks messages as read in direct chats to avoid misleading read receipts for users
+  - **Manufacturer List Fix (Nov 20, 2025)**: Removed composite Firestore index requirement in userService by using simple query + client-side sorting; renamed all "Поставщики" labels to "Производители" throughout CustomerDashboard
+  - **Production Status System (Infrastructure - Nov 20, 2025)**: 
+    - Added PRODUCTION_STATUSES constants in orderService (10 stages: awaiting payment → materials purchase → pattern development → cutting prep → sewing → quality control → packaging → shipped → awaiting confirmation)
+    - Created updateProductionStatus() and confirmOrderCompletion() functions for manufacturer workflow tracking
+    - UI components for status management not yet implemented
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage
