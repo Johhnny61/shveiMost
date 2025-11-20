@@ -23,6 +23,7 @@ const CustomerDashboard = () => {
   const [chatModal, setChatModal] = useState({ isOpen: false, order: null });
   const [editModal, setEditModal] = useState({ isOpen: false, order: null });
   const [responsesModal, setResponsesModal] = useState({ isOpen: false, order: null });
+  const [profileSection, setProfileSection] = useState('info');
 
   // Загружаем заказы при монтировании компонента
   useEffect(() => {
@@ -67,47 +68,46 @@ const CustomerDashboard = () => {
         </p>
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-        <div className="card">
-          <div className="flex items-center">
-            <div className="text-3xl mr-4">📋</div>
-            <div>
-              <p className="text-sm font-medium text-gray-600">Активные заказы</p>
-              <p className="text-2xl font-bold text-gray-900">{stats.activeOrders}</p>
+      {/* Stats Cards - Компактная версия для мобильных */}
+      <div className="flex gap-2 md:gap-6 mb-6 overflow-x-auto pb-2">
+        <div className="card flex-shrink-0 min-w-[110px] md:min-w-0 md:flex-1">
+          <div className="flex flex-col md:flex-row items-center md:items-center">
+            <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-4">📋</div>
+            <div className="text-center md:text-left">
+              <p className="text-xs md:text-sm font-medium text-gray-600">Активные</p>
+              <p className="text-lg md:text-2xl font-bold text-gray-900">{stats.activeOrders}</p>
             </div>
           </div>
         </div>
 
-        <div className="card">
-          <div className="flex items-center">
-            <div className="text-3xl mr-4">✅</div>
-            <div>
-              <p className="text-sm font-medium text-gray-600">Выполнено заказов</p>
-              <p className="text-2xl font-bold text-gray-900">{stats.completedOrders}</p>
+        <div className="card flex-shrink-0 min-w-[110px] md:min-w-0 md:flex-1">
+          <div className="flex flex-col md:flex-row items-center md:items-center">
+            <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-4">✅</div>
+            <div className="text-center md:text-left">
+              <p className="text-xs md:text-sm font-medium text-gray-600">Выполнено</p>
+              <p className="text-lg md:text-2xl font-bold text-gray-900">{stats.completedOrders}</p>
             </div>
           </div>
         </div>
 
-        <div className="card">
-          <div className="flex items-center">
-            <div className="text-3xl mr-4">💰</div>
-            <div>
-              <p className="text-sm font-medium text-gray-600">Общая сумма</p>
-              <p className="text-2xl font-bold text-gray-900">{stats.totalSpent.toLocaleString()} сом</p>
+        <div className="card flex-shrink-0 min-w-[110px] md:min-w-0 md:flex-1">
+          <div className="flex flex-col md:flex-row items-center md:items-center">
+            <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-4">💰</div>
+            <div className="text-center md:text-left">
+              <p className="text-xs md:text-sm font-medium text-gray-600">Сумма</p>
+              <p className="text-lg md:text-2xl font-bold text-gray-900">{stats.totalSpent.toLocaleString()}</p>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Tabs */}
-      <div className="border-b border-gray-200 mb-6">
+      {/* Десктопные табы - скрыты на мобильных */}
+      <div className="hidden md:block border-b border-gray-200 mb-6">
         <nav className="-mb-px flex space-x-8">
           {[
-            { id: 'orders', name: 'Мои заказы', icon: '📋' },
-            { id: 'messages', name: 'Сообщения', icon: '💬' },
-            { id: 'create', name: 'Создать заказ', icon: '➕' },
-            { id: 'manufacturers', name: 'Производители', icon: '🏭' }
+            { id: 'orders', name: 'Заказы', icon: '📋' },
+            { id: 'my-orders', name: 'Мои заказы', icon: '🔧' },
+            { id: 'profile', name: 'Профиль', icon: '👤' }
           ].map((tab) => (
             <button
               key={tab.id}
@@ -139,8 +139,18 @@ const CustomerDashboard = () => {
       )}
 
       {/* Tab Content */}
-      <div>
+      <div className="mb-20 md:mb-0">
         {activeTab === 'orders' && (
+          <CreateOrderForm 
+            onSuccess={(message) => {
+              setSuccessMessage(message || '✅ Заказ успешно создан!');
+              setActiveTab('my-orders');
+              loadOrders();
+              setTimeout(() => setSuccessMessage(''), 10000);
+            }}
+          />
+        )}
+        {activeTab === 'my-orders' && (
           <OrdersList 
             orders={orders} 
             loading={loading} 
@@ -150,25 +160,31 @@ const CustomerDashboard = () => {
             onViewResponses={(order) => setResponsesModal({ isOpen: true, order })}
           />
         )}
-        {activeTab === 'messages' && (
-          <Messages 
-            orders={orders}
-            loading={loading}
-            onOpenChat={(order) => setChatModal({ isOpen: true, order })}
-          />
-        )}
-        {activeTab === 'create' && (
-          <CreateOrderForm 
-            onSuccess={(message) => {
-              setSuccessMessage(message);
-              setActiveTab('orders');
-              loadOrders();
-              // Убираем сообщение через 10 секунд
-              setTimeout(() => setSuccessMessage(''), 10000);
-            }}
-          />
-        )}
-        {activeTab === 'manufacturers' && <ManufacturersList />}
+        {activeTab === 'profile' && <ProfileSection profileSection={profileSection} setProfileSection={setProfileSection} />}
+      </div>
+
+      {/* Мобильный нижний навбар */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-50">
+        <nav className="flex justify-around">
+          {[
+            { id: 'orders', name: 'Заказы', icon: '📋' },
+            { id: 'my-orders', name: 'Мои заказы', icon: '🔧' },
+            { id: 'profile', name: 'Профиль', icon: '👤' }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`${
+                activeTab === tab.id
+                  ? 'text-blue-600'
+                  : 'text-gray-500'
+              } flex-1 flex flex-col items-center py-2 px-1 transition duration-200`}
+            >
+              <span className="text-2xl mb-1">{tab.icon}</span>
+              <span className="text-xs font-medium">{tab.name}</span>
+            </button>
+          ))}
+        </nav>
       </div>
 
       {/* Модальное окно чата */}
@@ -512,6 +528,48 @@ const Messages = ({ orders, loading, onOpenChat }) => {
           </div>
         </div>
       ))}
+    </div>
+  );
+};
+
+/**
+ * Компонент раздела Профиль для заказчика
+ * Отображает информацию пользователя и настройки
+ */
+const ProfileSection = () => {
+  const { currentUser, logout } = useAuth();
+
+  return (
+    <div className="max-w-2xl mx-auto">
+      <div className="card">
+        <h2 className="text-2xl font-bold text-gray-900 mb-6">Профиль</h2>
+        
+        <div className="space-y-4">
+          <div>
+            <label className="text-sm font-medium text-gray-600">Имя</label>
+            <p className="text-lg text-gray-900">{currentUser?.name || 'Не указано'}</p>
+          </div>
+          
+          <div>
+            <label className="text-sm font-medium text-gray-600">Email</label>
+            <p className="text-lg text-gray-900">{currentUser?.email}</p>
+          </div>
+          
+          <div>
+            <label className="text-sm font-medium text-gray-600">Тип аккаунта</label>
+            <p className="text-lg text-gray-900">Заказчик</p>
+          </div>
+          
+          <div className="pt-4 border-t border-gray-200">
+            <button
+              onClick={logout}
+              className="w-full bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
+            >
+              🚪 Выйти из аккаунта
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

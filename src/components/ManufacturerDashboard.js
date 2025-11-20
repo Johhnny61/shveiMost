@@ -156,47 +156,47 @@ const ManufacturerDashboard = () => {
         </div>
       )}
 
-      {/* Stats Cards */}
+      {/* Stats Cards - Компактная версия для мобильных */}
       {canAccessOrders && (
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-          <div className="card">
-            <div className="flex items-center">
-              <div className="text-3xl mr-4">📋</div>
-              <div>
-                <p className="text-sm font-medium text-gray-600">Доступные заказы</p>
-                <p className="text-2xl font-bold text-gray-900">{availableOrders.length}</p>
+        <div className="flex gap-2 md:gap-4 mb-6 overflow-x-auto pb-2">
+          <div className="card flex-shrink-0 min-w-[90px] md:min-w-0 md:flex-1">
+            <div className="flex flex-col md:flex-row items-center">
+              <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-3">📋</div>
+              <div className="text-center md:text-left">
+                <p className="text-xs md:text-sm font-medium text-gray-600">Доступно</p>
+                <p className="text-lg md:text-2xl font-bold text-gray-900">{availableOrders.length}</p>
               </div>
             </div>
           </div>
 
-          <div className="card">
-            <div className="flex items-center">
-              <div className="text-3xl mr-4">🔧</div>
-              <div>
-                <p className="text-sm font-medium text-gray-600">Мои заказы</p>
-                <p className="text-2xl font-bold text-gray-900">{myOrders.length}</p>
+          <div className="card flex-shrink-0 min-w-[90px] md:min-w-0 md:flex-1">
+            <div className="flex flex-col md:flex-row items-center">
+              <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-3">🔧</div>
+              <div className="text-center md:text-left">
+                <p className="text-xs md:text-sm font-medium text-gray-600">Мои</p>
+                <p className="text-lg md:text-2xl font-bold text-gray-900">{myOrders.length}</p>
               </div>
             </div>
           </div>
 
-          <div className="card">
-            <div className="flex items-center">
-              <div className="text-3xl mr-4">✅</div>
-              <div>
-                <p className="text-sm font-medium text-gray-600">Завершено</p>
-                <p className="text-2xl font-bold text-gray-900">
+          <div className="card flex-shrink-0 min-w-[90px] md:min-w-0 md:flex-1">
+            <div className="flex flex-col md:flex-row items-center">
+              <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-3">✅</div>
+              <div className="text-center md:text-left">
+                <p className="text-xs md:text-sm font-medium text-gray-600">Готово</p>
+                <p className="text-lg md:text-2xl font-bold text-gray-900">
                   {myOrders.filter(o => o.status === 'completed').length}
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="card">
-            <div className="flex items-center">
-              <div className="text-3xl mr-4">⭐</div>
-              <div>
-                <p className="text-sm font-medium text-gray-600">Рейтинг</p>
-                <p className="text-2xl font-bold text-gray-900">4.8</p>
+          <div className="card flex-shrink-0 min-w-[90px] md:min-w-0 md:flex-1">
+            <div className="flex flex-col md:flex-row items-center">
+              <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-3">⭐</div>
+              <div className="text-center md:text-left">
+                <p className="text-xs md:text-sm font-medium text-gray-600">Рейтинг</p>
+                <p className="text-lg md:text-2xl font-bold text-gray-900">4.8</p>
               </div>
             </div>
           </div>
