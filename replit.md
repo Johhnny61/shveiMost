@@ -73,10 +73,14 @@ The project directory is structured for modularity, separating components, conte
     - Admin messages now display in blue, user messages in gray for clear visual distinction
     - Admin no longer marks messages as read in direct chats to avoid misleading read receipts for users
   - **Manufacturer List Fix (Nov 20, 2025)**: Removed composite Firestore index requirement in userService by using simple query + client-side sorting; renamed all "Поставщики" labels to "Производители" throughout CustomerDashboard
-  - **Production Status System (Infrastructure - Nov 20, 2025)**: 
-    - Added PRODUCTION_STATUSES constants in orderService (10 stages: awaiting payment → materials purchase → pattern development → cutting prep → sewing → quality control → packaging → shipped → awaiting confirmation)
+  - **Production Status System (Complete - Nov 20, 2025)**: 
+    - Added PRODUCTION_STATUSES constants in orderService (10 stages: awaiting payment → materials purchase → pattern development → cutting prep → sewing → quality control → packaging → shipped → awaiting confirmation → customer confirmed)
     - Created updateProductionStatus() and confirmOrderCompletion() functions for manufacturer workflow tracking
-    - UI components for status management not yet implemented
+    - Manufacturer UI: ProductionStatusManager component in MyOrders - dropdown to select and update production status, auto-converts SHIPPED to AWAITING_CONFIRMATION, shows read-only green card when awaiting customer confirmation
+    - Customer UI: OrderDetail displays production status in blue card, "Confirm receipt" button appears when status is AWAITING_CONFIRMATION, confirmation dialog before finalizing
+    - Status preservation: Final status saved as 'customer_confirmed' for historical record after customer confirms order
+    - Security: Validates manufacturer is assigned to order before allowing status updates, validates customer owns order before allowing confirmation
+    - Known limitation: No strict validation of status progression sequence (can be added as future enhancement)
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage
