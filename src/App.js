@@ -9,6 +9,7 @@ import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import LoadingSpinner from './components/LoadingSpinner';
 import InitSetup from './components/InitSetup';
+import MessengerPage from './components/MessengerPage';
 
 /**
  * Главный компонент приложения ШвейМост
@@ -60,6 +61,10 @@ function AppRoutes() {
       <Route 
         path="/dashboard" 
         element={currentUser ? <Dashboard /> : <Navigate to="/login" />} 
+      />
+      <Route 
+        path="/messenger" 
+        element={currentUser ? <MessengerPage /> : <Navigate to="/login" />} 
       />
       
       {/* Редирект на главную страницу */}

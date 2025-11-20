@@ -1,0 +1,29 @@
+favicon.ico:1  Failed to load resource: the server responded with a status of 404 ()Пояснение к ошибке
+favicon.ico:1  Failed to load resource: the server responded with a status of 404 ()Пояснение к ошибке
+favicon.ico:1  Failed to load resource: the server responded with a status of 404 ()Пояснение к ошибке
+logger.ts:115 [2025-11-20T20:44:55.741Z]  @firebase/firestore: Firestore (12.6.0): Uncaught Error in snapshot listener: FirebaseError: [code=permission-denied]: Missing or insufficient permissions.
+l @ logger.ts:115Пояснение к ошибке
+react-dom.production.min.js:188 Error: Minified React error #31; visit https://reactjs.org/docs/error-decoder.html?invariant=31&args[]=object%20with%20keys%20%7Bseconds%2C%20nanoseconds%7D for the full message or use the non-minified dev environment for full errors and additional helpful warnings.
+    at vi (react-dom.production.min.js:135:60)
+    at h (react-dom.production.min.js:139:186)
+    at p (react-dom.production.min.js:141:331)
+    at e (react-dom.production.min.js:145:334)
+    at bo (react-dom.production.min.js:191:308)
+    at _l (react-dom.production.min.js:293:9)
+    at xc (react-dom.production.min.js:279:389)
+    at vc (react-dom.production.min.js:279:320)
+    at gc (react-dom.production.min.js:279:180)
+    at ic (react-dom.production.min.js:270:88)
+uo @ react-dom.production.min.js:188Пояснение к ошибке
+react-dom.production.min.js:127 Uncaught Error: Minified React error #31; visit https://reactjs.org/docs/error-decoder.html?invariant=31&args[]=object%20with%20keys%20%7Bseconds%2C%20nanoseconds%7D for the full message or use the non-minified dev environment for full errors and additional helpful warnings.
+    at vi (react-dom.production.min.js:135:60)
+    at h (react-dom.production.min.js:139:186)
+    at p (react-dom.production.min.js:141:331)
+    at e (react-dom.production.min.js:145:334)
+    at bo (react-dom.production.min.js:191:308)
+    at _l (react-dom.production.min.js:293:9)
+    at xc (react-dom.production.min.js:279:389)
+    at vc (react-dom.production.min.js:279:320)
+    at gc (react-dom.production.min.js:279:180)
+    at ic (react-dom.production.min.js:270:88)Пояснение к ошибке
+dashboard:1  Failed to load resource: the server responded with a status of 404 ()

@@ -38,26 +38,28 @@ export const sendMessage = async (orderId, senderId, senderName, message, sender
       senderName,
       senderRole,
       message: message.trim(),
-      type: 'text', // text, image, file
+      type: 'text',
       timestamp: serverTimestamp(),
       isRead: false,
       isEdited: false,
-      replyTo: null // Для ответов на сообщения (будущий функционал)
+      replyTo: null
     };
 
     const docRef = await addDoc(collection(db, 'messages'), messageData);
     
-    // Обновляем информацию о последнем сообщении в заказе
-    await updateDoc(doc(db, 'orders', orderId), {
-      lastMessage: {
-        text: message.length > 50 ? message.substring(0, 50) + '...' : message,
-        senderId,
-        senderName,
-        timestamp: serverTimestamp()
-      },
-      lastMessageAt: serverTimestamp(),
-      unreadCount: increment(1)
-    });
+    const isDirectChat = orderId.startsWith('direct_');
+    if (!isDirectChat) {
+      await updateDoc(doc(db, 'orders', orderId), {
+        lastMessage: {
+          text: message.length > 50 ? message.substring(0, 50) + '...' : message,
+          senderId,
+          senderName,
+          timestamp: serverTimestamp()
+        },
+        lastMessageAt: serverTimestamp(),
+        unreadCount: increment(1)
+      });
+    }
 
     console.log('✅ Сообщение отправлено:', docRef.id);
     return docRef.id;
@@ -103,17 +105,19 @@ export const sendImage = async (orderId, senderId, senderName, imageFile, sender
 
     const docRef = await addDoc(collection(db, 'messages'), messageData);
     
-    // Обновляем информацию о последнем сообщении
-    await updateDoc(doc(db, 'orders', orderId), {
-      lastMessage: {
-        text: caption || '📷 Изображение',
-        senderId,
-        senderName,
-        timestamp: serverTimestamp()
-      },
-      lastMessageAt: serverTimestamp(),
-      unreadCount: increment(1)
-    });
+    const isDirectChat = orderId.startsWith('direct_');
+    if (!isDirectChat) {
+      await updateDoc(doc(db, 'orders', orderId), {
+        lastMessage: {
+          text: caption || '📷 Изображение',
+          senderId,
+          senderName,
+          timestamp: serverTimestamp()
+        },
+        lastMessageAt: serverTimestamp(),
+        unreadCount: increment(1)
+      });
+    }
 
     console.log('✅ Изображение отправлено:', docRef.id);
     return docRef.id;
@@ -164,17 +168,19 @@ export const sendFile = async (orderId, senderId, senderName, file, senderRole) 
 
     const docRef = await addDoc(collection(db, 'messages'), messageData);
     
-    // Обновляем информацию о последнем сообщении
-    await updateDoc(doc(db, 'orders', orderId), {
-      lastMessage: {
-        text: `📎 ${file.name}`,
-        senderId,
-        senderName,
-        timestamp: serverTimestamp()
-      },
-      lastMessageAt: serverTimestamp(),
-      unreadCount: increment(1)
-    });
+    const isDirectChat = orderId.startsWith('direct_');
+    if (!isDirectChat) {
+      await updateDoc(doc(db, 'orders', orderId), {
+        lastMessage: {
+          text: `📎 ${file.name}`,
+          senderId,
+          senderName,
+          timestamp: serverTimestamp()
+        },
+        lastMessageAt: serverTimestamp(),
+        unreadCount: increment(1)
+      });
+    }
 
     console.log('✅ Файл отправлен:', docRef.id);
     return docRef.id;
@@ -259,8 +265,8 @@ export const markMessagesAsRead = async (orderId, readerId) => {
 
     await Promise.all(updatePromises);
 
-    // Сбрасываем счетчик непрочитанных сообщений в заказе
-    if (updatePromises.length > 0) {
+    const isDirectChat = orderId.startsWith('direct_');
+    if (updatePromises.length > 0 && !isDirectChat) {
       await updateDoc(doc(db, 'orders', orderId), {
         unreadCount: 0
       });
