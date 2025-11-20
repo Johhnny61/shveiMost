@@ -45,9 +45,16 @@ The project directory is structured for modularity, separating components, conte
 - Added logout confirmation dialog using DialogContext
 - Added loading animation to login button
 - Connected Manufacturers tab buttons - loads real verified manufacturers, allows direct messaging
-- **Mobile UI Redesign**: Compact single-line statistics with horizontal scrolling, bottom navigation bar with 3 tabs (Заказы, Мои заказы, Профиль) replacing sidebar on mobile
+- **Mobile UI Redesign**: Compact single-line statistics with horizontal scrolling, bottom navigation bar with 3 tabs (Мои заказы, Поставщики, Профиль) replacing sidebar on mobile
 - **Profile Section Restructure**: Moved Verification and Subscription into Profile section for all user roles and screen sizes, with sub-navigation (Информация, Верификация, Подписка)
 - **Response Editing**: Manufacturers can now edit their submitted responses instead of creating duplicates; edit form pre-fills with existing data, preserves all metadata (submittedAt, manufacturerId, etc.), supports both decimal and integer pricing, maintains backward compatibility with legacy "comments" field alongside new "message" field
+- **Customer Dashboard Improvements**: 
+  - Restored Manufacturers (Поставщики) tab in left sidebar and mobile navbar
+  - Implemented compact order list with detail view on click (OrderDetail component)
+  - Replaced refresh button with "+" button for creating new orders
+  - Added detailed order view with all information, images, and action buttons
+- **Customer Profile Enhancement**: Added business information fields - monthly revenue (₸), selling categories (multi-select from 9 options), marketplace/website link
+- **Firestore Security Rules Fix**: Fixed permission-denied error in chat - admins and testers can now send messages
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage
