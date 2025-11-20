@@ -1382,4 +1382,5 @@ const ManufacturerProfile = ({
   );
 };
 
+export { ResponseModal };
 export default ManufacturerDashboard;

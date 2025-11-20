@@ -11,7 +11,8 @@ import {
   updateProductionStatus,
   confirmOrderCompletion
 } from '../services/orderService';
-import { ResponseModal } from './ResponseModal';
+import { ResponseModal } from './ManufacturerDashboard';
+import ManufacturerProfileModal from './ManufacturerProfileModal';
 
 /**
  * Страница детального просмотра заказа
@@ -25,6 +26,7 @@ const OrderPage = () => {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showResponseModal, setShowResponseModal] = useState(false);
+  const [showManufacturerProfile, setShowManufacturerProfile] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState('');
 
@@ -218,7 +220,17 @@ const OrderPage = () => {
             {order.selectedManufacturerName && (
               <div>
                 <label className="text-sm font-medium text-gray-600">Производитель</label>
-                <p className="text-lg text-gray-900">{order.selectedManufacturerName}</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-lg text-gray-900">{order.selectedManufacturerName}</p>
+                  {isCustomer && (
+                    <button
+                      onClick={() => setShowManufacturerProfile(true)}
+                      className="text-blue-600 hover:text-blue-700 text-sm font-medium underline"
+                    >
+                      Просмотреть профиль
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             {order.selectedResponse?.proposedPrice && (
@@ -337,6 +349,14 @@ const OrderPage = () => {
             setShowResponseModal(false);
             loadOrder();
           }}
+        />
+      )}
+
+      {/* Модалка профиля производителя */}
+      {showManufacturerProfile && order.selectedManufacturerId && (
+        <ManufacturerProfileModal
+          manufacturerId={order.selectedManufacturerId}
+          onClose={() => setShowManufacturerProfile(false)}
         />
       )}
     </div>

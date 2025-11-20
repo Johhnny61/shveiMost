@@ -81,6 +81,23 @@ The project directory is structured for modularity, separating components, conte
     - Status preservation: Final status saved as 'customer_confirmed' for historical record after customer confirms order
     - Security: Validates manufacturer is assigned to order before allowing status updates, validates customer owns order before allowing confirmation
     - Known limitation: No strict validation of status progression sequence (can be added as future enhancement)
+  - **OrderPage Component (Nov 20, 2025)**:
+    - Created standalone /order/:orderId route with OrderPage component for detailed order viewing
+    - Universal page accessible to all authenticated users (customers, manufacturers, admins)
+    - Displays complete order information, images, status, production tracking
+    - Role-based actions: customers can edit/view responses, manufacturers can respond/update status
+    - Added getOrderById() function to orderService for fetching individual orders
+  - **Manufacturer Dashboard Improvements (Nov 20, 2025)**:
+    - Converted OrdersFeed and MyOrders lists to compact single-line format matching customer dashboard
+    - Click on any order navigates to /order/:orderId route for detailed view
+    - Shows production status inline for manufacturer's active orders
+    - Indicates existing responses with "✏️ Вы откликнулись" badge in available orders feed
+  - **Manufacturer Profile Viewing (Nov 20, 2025)**:
+    - Created ManufacturerProfileModal component for customers to view full manufacturer details
+    - Added getUserById() function to userService for fetching user data
+    - "Просмотреть профиль" button appears next to manufacturer name in OrderPage (customer view only)
+    - Modal displays: company info, contact details, verification badge, production photos, portfolio gallery
+    - Full-screen image viewer for production/portfolio photos with click-to-expand functionality
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage

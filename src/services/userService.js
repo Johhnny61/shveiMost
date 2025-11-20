@@ -19,6 +19,34 @@ import { db, storage } from '../firebase';
  */
 
 /**
+ * Получает пользователя по ID
+ * @param {string} userId - ID пользователя
+ * @returns {Promise<Object>} Данные пользователя
+ */
+export const getUserById = async (userId) => {
+  try {
+    const userRef = doc(db, 'users', userId);
+    const userDoc = await getDoc(userRef);
+    
+    if (!userDoc.exists()) {
+      return null;
+    }
+    
+    const data = userDoc.data();
+    return {
+      id: userDoc.id,
+      ...data,
+      createdAt: data.createdAt?.toDate?.() || data.createdAt,
+      lastLoginAt: data.lastLoginAt?.toDate?.() || data.lastLoginAt
+    };
+    
+  } catch (error) {
+    console.error('❌ Ошибка получения пользователя:', error);
+    throw new Error('Не удалось загрузить данные пользователя');
+  }
+};
+
+/**
  * Получает всех пользователей для админ-панели
  * @param {string} role - Фильтр по роли ('all', 'customer', 'manufacturer', 'admin')
  * @returns {Promise<Array>} Список пользователей
