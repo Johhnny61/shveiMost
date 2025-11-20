@@ -91,18 +91,15 @@ const Dashboard = () => {
             </div>
             
             <div className="flex items-center space-x-2 sm:space-x-4">
-              {/* Кнопка перехода в мессенджер (только для заказчиков и производителей) */}
-              {(userRole === 'customer' || userRole === 'manufacturer' || 
-                userRole === 'tester_customer' || userRole === 'tester_manufacturer') && (
-                <button
-                  onClick={() => navigate('/messenger')}
-                  className="relative p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition duration-200"
-                  title="Сообщения"
-                >
-                  💬
-                  <ChatNotifications />
-                </button>
-              )}
+              {/* Кнопка перехода в мессенджер (для всех пользователей) */}
+              <button
+                onClick={() => navigate('/messenger')}
+                className="relative p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition duration-200"
+                title="Сообщения"
+              >
+                💬
+                <ChatNotifications />
+              </button>
 
               <span className="hidden md:inline text-xs sm:text-sm text-gray-700 truncate max-w-xs">
                 Добро пожаловать, {currentUser?.name || currentUser?.displayName}!

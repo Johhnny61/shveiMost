@@ -23,6 +23,9 @@ const MessengerPage = () => {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
+  const [showNewChatModal, setShowNewChatModal] = useState(false);
+  const [allUsers, setAllUsers] = useState([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
@@ -247,6 +250,58 @@ const MessengerPage = () => {
     }
   };
 
+  const loadAllUsers = async () => {
+    try {
+      setLoadingUsers(true);
+      const usersQuery = query(collection(db, 'users'));
+      const usersSnapshot = await getDocs(usersQuery);
+      
+      const users = [];
+      usersSnapshot.forEach(doc => {
+        const userData = doc.data();
+        // Исключаем текущего пользователя (админа)
+        if (doc.id !== currentUser.uid) {
+          users.push({
+            id: doc.id,
+            name: userData.manufacturerName || userData.name || userData.email,
+            email: userData.email,
+            role: userData.role
+          });
+        }
+      });
+      
+      setAllUsers(users);
+      setLoadingUsers(false);
+    } catch (error) {
+      console.error('Ошибка загрузки пользователей:', error);
+      setLoadingUsers(false);
+    }
+  };
+
+  const startChatWithUser = (user) => {
+    const directChatId = `direct_admin_${user.id}`;
+    
+    // Создаем объект чата
+    const newChat = {
+      id: directChatId,
+      orderId: directChatId,
+      title: '💬 Прямой чат',
+      otherPartyName: user.name,
+      lastMessage: 'Начните беседу...',
+      lastMessageAt: new Date(),
+      unreadCount: 0,
+      isDirect: true
+    };
+    
+    setSelectedChat(newChat);
+    setShowNewChatModal(false);
+    
+    // Если чата нет в списке, добавляем его
+    if (!chats.find(c => c.id === directChatId)) {
+      setChats([newChat, ...chats]);
+    }
+  };
+
   const formatTime = (date) => {
     if (!date) return '';
     const now = new Date();
@@ -283,7 +338,21 @@ const MessengerPage = () => {
             </button>
             <h1 className="text-xl font-semibold">Сообщения</h1>
           </div>
-          <button className="hover:bg-blue-700 p-2 rounded-lg">🔍</button>
+          <div className="flex items-center gap-2">
+            {currentUser?.role === 'admin' && (
+              <button 
+                onClick={() => {
+                  setShowNewChatModal(true);
+                  loadAllUsers();
+                }}
+                className="hover:bg-blue-700 px-3 py-2 rounded-lg text-sm font-medium"
+                title="Новый чат"
+              >
+                ➕ Новый чат
+              </button>
+            )}
+            <button className="hover:bg-blue-700 p-2 rounded-lg">🔍</button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto">
@@ -521,6 +590,66 @@ const MessengerPage = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Модальное окно выбора пользователя (только для админа) */}
+      {showNewChatModal && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg shadow-xl max-w-md w-full max-h-[80vh] flex flex-col">
+            <div className="p-4 border-b border-gray-200 flex items-center justify-between">
+              <h2 className="text-xl font-semibold text-gray-900">Новый чат</h2>
+              <button
+                onClick={() => setShowNewChatModal(false)}
+                className="text-gray-400 hover:text-gray-600 text-2xl"
+              >
+                ×
+              </button>
+            </div>
+            
+            {loadingUsers ? (
+              <div className="flex-1 flex items-center justify-center p-8">
+                <div className="text-center">
+                  <div className="w-12 h-12 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+                  <p className="text-gray-600">Загрузка пользователей...</p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto p-4">
+                {allUsers.length === 0 ? (
+                  <div className="text-center py-8">
+                    <p className="text-gray-500">Нет пользователей</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {allUsers.map(user => (
+                      <button
+                        key={user.id}
+                        onClick={() => startChatWithUser(user)}
+                        className="w-full p-3 rounded-lg hover:bg-gray-50 border border-gray-200 text-left transition-colors"
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-semibold flex-shrink-0">
+                            {user.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold text-gray-900 truncate">{user.name}</p>
+                            <p className="text-sm text-gray-500 truncate">{user.email}</p>
+                            <p className="text-xs text-gray-400">
+                              {user.role === 'customer' && '👤 Заказчик'}
+                              {user.role === 'manufacturer' && '🏭 Производитель'}
+                              {user.role === 'tester_customer' && '🧪 Тестер - Заказчик'}
+                              {user.role === 'tester_manufacturer' && '🧪 Тестер - Производитель'}
+                            </p>
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
