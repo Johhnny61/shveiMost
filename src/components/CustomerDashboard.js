@@ -419,17 +419,7 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
           {order.selectedManufacturerName && (
             <div>
               <label className="text-sm font-medium text-gray-600">Производитель</label>
-              <div className="flex items-center gap-2">
-                <p className="text-lg text-gray-900">{order.selectedManufacturerName}</p>
-                {order.selectedManufacturerId && (
-                  <button
-                    onClick={() => setShowManufacturerProfile(true)}
-                    className="text-blue-600 hover:text-blue-700 text-sm font-medium underline"
-                  >
-                    Профиль производителя
-                  </button>
-                )}
-              </div>
+              <p className="text-lg text-gray-900">{order.selectedManufacturerName}</p>
             </div>
           )}
           {order.selectedResponse?.proposedPrice && (
@@ -604,12 +594,12 @@ const ManufacturersList = () => {
       
       {manufacturers.map((manufacturer) => (
         <div key={manufacturer.id} className="card hover:shadow-lg transition duration-200">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
             <div 
-              className="flex-1 cursor-pointer" 
+              className="flex-1 cursor-pointer w-full" 
               onClick={() => setSelectedManufacturer(manufacturer.id)}
             >
-              <div className="flex items-center mb-2">
+              <div className="flex items-center mb-3">
                 <h3 className="text-lg font-semibold text-gray-900">
                   {manufacturer.name || manufacturer.company || 'Без названия'}
                 </h3>
@@ -619,28 +609,68 @@ const ManufacturersList = () => {
               </div>
               
               {manufacturer.company && manufacturer.name !== manufacturer.company && (
-                <p className="text-gray-600 mb-2">🏢 {manufacturer.company}</p>
+                <p className="text-gray-600 mb-3">🏢 {manufacturer.company}</p>
               )}
-              
-              <div className="flex items-center space-x-4 text-xs text-gray-500">
-                {manufacturer.hasActiveSubscription && (
-                  <span className="text-green-600">💳 Активная подписка</span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3 text-sm">
+                {manufacturer.address && (
+                  <div className="text-gray-700">
+                    <span className="font-medium">📍 Адрес:</span> {manufacturer.address}
+                  </div>
                 )}
-                <span>📅 Зарегистрирован: {
+                {manufacturer.experience && (
+                  <div className="text-gray-700">
+                    <span className="font-medium">⏱ Опыт:</span> {manufacturer.experience}
+                  </div>
+                )}
+                {manufacturer.employees && (
+                  <div className="text-gray-700">
+                    <span className="font-medium">👥 Работников:</span> {manufacturer.employees}
+                  </div>
+                )}
+                {manufacturer.hasActiveSubscription && (
+                  <div className="text-green-600 font-medium">
+                    💳 Активная подписка
+                  </div>
+                )}
+              </div>
+
+              {manufacturer.description && (
+                <p className="text-sm text-gray-600 line-clamp-2 mb-2">
+                  {manufacturer.description}
+                </p>
+              )}
+
+              <div className="flex flex-wrap gap-2 mb-2">
+                {manufacturer.verified && (
+                  <>
+                    <span className="inline-flex items-center px-2 py-1 bg-blue-50 text-blue-700 text-xs rounded-full">
+                      📄 ИНН и документы
+                    </span>
+                    <span className="inline-flex items-center px-2 py-1 bg-green-50 text-green-700 text-xs rounded-full">
+                      💳 Банковские реквизиты
+                    </span>
+                  </>
+                )}
+              </div>
+              
+              <div className="text-xs text-gray-500">
+                📅 Зарегистрирован: {
                   manufacturer.createdAt?.toDate ? 
                     manufacturer.createdAt.toDate().toLocaleDateString('ru-RU') : 
                     manufacturer.createdAt
-                }</span>
+                }
+                <span className="ml-2 text-blue-600 font-medium">• Нажмите для просмотра полного профиля</span>
               </div>
             </div>
             
-            <div className="flex flex-col space-y-2 ml-4">
+            <div className="flex flex-col space-y-2 w-full sm:w-auto">
               <button 
                 onClick={(e) => {
                   e.stopPropagation();
                   handleOpenChat(manufacturer.id);
                 }}
-                className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 whitespace-nowrap"
+                className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 whitespace-nowrap w-full sm:w-auto"
               >
                 💬 Написать
               </button>

@@ -24,22 +24,49 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
       }
       setManufacturer(userData);
 
-      const verificationQuery = query(
-        collection(db, 'verifications'),
-        where('userId', '==', manufacturerId)
-      );
-      const verificationSnapshot = await getDocs(verificationQuery);
-      
-      const approvedVerifications = [];
-      verificationSnapshot.forEach((doc) => {
-        const data = doc.data();
-        if (data.status === 'approved') {
-          approvedVerifications.push(data);
+      // Загружаем данные верификации из обеих коллекций и мержим
+      try {
+        let mergedVerification = {};
+        
+        // Загружаем из verification_requests
+        const verificationRequestsQuery = query(
+          collection(db, 'verification_requests'),
+          where('userId', '==', manufacturerId),
+          where('status', '==', 'approved')
+        );
+        const requestsSnapshot = await getDocs(verificationRequestsQuery);
+        
+        if (!requestsSnapshot.empty) {
+          mergedVerification = { ...requestsSnapshot.docs[0].data() };
         }
-      });
-      
-      if (approvedVerifications.length > 0) {
-        setVerification(approvedVerifications[0]);
+        
+        // Загружаем из старой коллекции verifications для backward compatibility
+        const verificationsQuery = query(
+          collection(db, 'verifications'),
+          where('userId', '==', manufacturerId)
+        );
+        const verificationsSnapshot = await getDocs(verificationsQuery);
+        
+        verificationsSnapshot.forEach((doc) => {
+          const data = doc.data();
+          if (data.status === 'approved') {
+            // Мержим данные - legacy поля (productionPhotos, portfolioPhotos) имеют приоритет если новых нет
+            mergedVerification = {
+              ...mergedVerification,
+              ...data,
+              // Сохраняем новые поля если они есть
+              documents: mergedVerification.documents || data.documents,
+              productionPhotos: data.productionPhotos || mergedVerification.productionPhotos,
+              portfolioPhotos: data.portfolioPhotos || mergedVerification.portfolioPhotos
+            };
+          }
+        });
+        
+        if (Object.keys(mergedVerification).length > 0) {
+          setVerification(mergedVerification);
+        }
+      } catch (verificationError) {
+        console.warn('Ошибка загрузки данных верификации:', verificationError);
       }
       
     } catch (error) {
@@ -109,10 +136,10 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
                   <p className="text-gray-900">{manufacturer.phone}</p>
                 </div>
               )}
-              {manufacturer.address && (
+              {(verification?.address || manufacturer.address) && (
                 <div>
                   <span className="font-semibold text-gray-700">Адрес:</span>
-                  <p className="text-gray-900">{manufacturer.address}</p>
+                  <p className="text-gray-900">{verification?.address || manufacturer.address}</p>
                 </div>
               )}
               {manufacturer.experience && (
@@ -130,6 +157,71 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
             </div>
           </div>
 
+          {/* Документы и реквизиты */}
+          {verification && (
+            <div className="bg-gray-50 rounded-lg p-6 space-y-4">
+              <h4 className="text-lg font-semibold text-gray-900 mb-3">📋 Документы и реквизиты</h4>
+              
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {verification.documents?.innUrl && (
+                  <div>
+                    <span className="font-semibold text-gray-700">ИНН:</span>
+                    <a 
+                      href={verification.documents.innUrl} 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      className="block text-blue-600 hover:text-blue-700 underline mt-1"
+                    >
+                      📄 Посмотреть документ
+                    </a>
+                  </div>
+                )}
+                
+                {verification.documents?.certificateUrl && (
+                  <div>
+                    <span className="font-semibold text-gray-700">Свидетельство:</span>
+                    <a 
+                      href={verification.documents.certificateUrl} 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      className="block text-blue-600 hover:text-blue-700 underline mt-1"
+                    >
+                      📄 Посмотреть документ
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {verification.bank_details && (
+                <div>
+                  <span className="font-semibold text-gray-700">Банковские реквизиты:</span>
+                  <p className="text-gray-900 mt-1 whitespace-pre-wrap">{verification.bank_details}</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {verification?.documents?.photoUrls && verification.documents.photoUrls.length > 0 && (
+            <div>
+              <h4 className="text-lg font-semibold text-gray-900 mb-3">📸 Фотографии производства</h4>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {verification.documents.photoUrls.map((url, index) => (
+                  <div 
+                    key={index}
+                    onClick={() => setSelectedImage(url)}
+                    className="aspect-square rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
+                  >
+                    <img 
+                      src={url} 
+                      alt={`Производство ${index + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {verification && verification.productionPhotos && verification.productionPhotos.length > 0 && (
             <div>
               <h4 className="text-lg font-semibold text-gray-900 mb-3">📸 Фотографии производства</h4>
@@ -143,6 +235,27 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
                     <img 
                       src={url} 
                       alt={`Производство ${index + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {verification?.documents?.portfolioUrls && verification.documents.portfolioUrls.length > 0 && (
+            <div>
+              <h4 className="text-lg font-semibold text-gray-900 mb-3">🎨 Портфолио работ</h4>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {verification.documents.portfolioUrls.map((url, index) => (
+                  <div 
+                    key={index}
+                    onClick={() => setSelectedImage(url)}
+                    className="aspect-square rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
+                  >
+                    <img 
+                      src={url} 
+                      alt={`Портфолио ${index + 1}`}
                       className="w-full h-full object-cover"
                     />
                   </div>
@@ -172,10 +285,10 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
             </div>
           )}
 
-          {manufacturer.description && (
+          {(verification?.description || manufacturer.description) && (
             <div>
               <h4 className="text-lg font-semibold text-gray-900 mb-3">📝 О производителе</h4>
-              <p className="text-gray-700 whitespace-pre-wrap">{manufacturer.description}</p>
+              <p className="text-gray-700 whitespace-pre-wrap">{verification?.description || manufacturer.description}</p>
             </div>
           )}
         </div>
