@@ -310,6 +310,18 @@ const ManufacturerDashboard = () => {
           }}
         />
       )}
+
+      {/* Модальное окно оплаты подписки */}
+      {showPaymentModal && (
+        <SubscriptionPayment
+          onClose={() => setShowPaymentModal(false)}
+          onSuccess={() => {
+            setShowPaymentModal(false);
+            setSuccessMessage('Заявка на оплату подписки отправлена! Она будет рассмотрена администратором.');
+            setTimeout(() => setSuccessMessage(''), 5000);
+          }}
+        />
+      )}
     </div>
   );
 };
