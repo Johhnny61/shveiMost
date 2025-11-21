@@ -14,7 +14,9 @@ import CreateOrderForm from './CreateOrderForm';
 import ChatModal from './ChatModal';
 import EditOrderModal from './EditOrderModal';
 import ResponsesModal from './ResponsesModal';
+import ManufacturerProfileModal from './ManufacturerProfileModal';
 import { useDialog } from '../contexts/DialogContext';
+import { useNavigate } from 'react-router-dom';
 
 /**
  * Дашборд для заказчиков (покупателей, продавцов WB)
@@ -349,6 +351,7 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
   const { currentUser } = useAuth();
   const { showSuccess, showError, showConfirm } = useDialog();
   const [isConfirming, setIsConfirming] = useState(false);
+  const [showManufacturerProfile, setShowManufacturerProfile] = useState(false);
 
   const handleConfirmCompletion = async () => {
     const confirmed = await showConfirm(
@@ -416,7 +419,17 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
           {order.selectedManufacturerName && (
             <div>
               <label className="text-sm font-medium text-gray-600">Производитель</label>
-              <p className="text-lg text-gray-900">{order.selectedManufacturerName}</p>
+              <div className="flex items-center gap-2">
+                <p className="text-lg text-gray-900">{order.selectedManufacturerName}</p>
+                {order.selectedManufacturerId && (
+                  <button
+                    onClick={() => setShowManufacturerProfile(true)}
+                    className="text-blue-600 hover:text-blue-700 text-sm font-medium underline"
+                  >
+                    Профиль производителя
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {order.selectedResponse?.proposedPrice && (
@@ -494,7 +507,7 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
               ✏️ Редактировать
             </button>
           )}
-          {order.responseCount > 0 && onViewResponses && (
+          {order.responseCount > 0 && !order.selectedManufacturerId && onViewResponses && (
             <button 
               onClick={() => onViewResponses(order)}
               className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1"
@@ -502,8 +515,24 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
               📩 Посмотреть отклики ({order.responseCount})
             </button>
           )}
+          {order.selectedManufacturerId && (
+            <button 
+              onClick={() => setShowManufacturerProfile(true)}
+              className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1"
+            >
+              👤 Профиль производителя
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Модалка профиля производителя */}
+      {showManufacturerProfile && order.selectedManufacturerId && (
+        <ManufacturerProfileModal
+          manufacturerId={order.selectedManufacturerId}
+          onClose={() => setShowManufacturerProfile(false)}
+        />
+      )}
     </div>
   );
 };
@@ -519,8 +548,10 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
  * Позволяет связаться с производителем или посмотреть детальный профиль
  */
 const ManufacturersList = () => {
+  const navigate = useNavigate();
   const [manufacturers, setManufacturers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [selectedManufacturer, setSelectedManufacturer] = useState(null);
 
   useEffect(() => {
     loadManufacturers();
@@ -561,6 +592,10 @@ const ManufacturersList = () => {
     );
   }
 
+  const handleOpenChat = (manufacturerId) => {
+    navigate('/messenger', { state: { orderId: `direct_admin_${manufacturerId}` } });
+  };
+
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-semibold text-gray-900 mb-4">
@@ -570,7 +605,10 @@ const ManufacturersList = () => {
       {manufacturers.map((manufacturer) => (
         <div key={manufacturer.id} className="card hover:shadow-lg transition duration-200">
           <div className="flex items-center justify-between">
-            <div className="flex-1">
+            <div 
+              className="flex-1 cursor-pointer" 
+              onClick={() => setSelectedManufacturer(manufacturer.id)}
+            >
               <div className="flex items-center mb-2">
                 <h3 className="text-lg font-semibold text-gray-900">
                   {manufacturer.name || manufacturer.company || 'Без названия'}
@@ -582,12 +620,6 @@ const ManufacturersList = () => {
               
               {manufacturer.company && manufacturer.name !== manufacturer.company && (
                 <p className="text-gray-600 mb-2">🏢 {manufacturer.company}</p>
-              )}
-              
-              <p className="text-sm text-gray-500 mb-2">📧 {manufacturer.email}</p>
-              
-              {manufacturer.phone && (
-                <p className="text-sm text-gray-500 mb-2">📞 {manufacturer.phone}</p>
               )}
               
               <div className="flex items-center space-x-4 text-xs text-gray-500">
@@ -602,14 +634,28 @@ const ManufacturersList = () => {
               </div>
             </div>
             
-            <div className="flex flex-col space-y-2">
-              <div className="text-sm text-gray-500 text-center px-4 py-2 bg-gray-50 rounded-lg">
-                💡 Напишите производителю через отклик на заказ
-              </div>
+            <div className="flex flex-col space-y-2 ml-4">
+              <button 
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenChat(manufacturer.id);
+                }}
+                className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 whitespace-nowrap"
+              >
+                💬 Написать
+              </button>
             </div>
           </div>
         </div>
       ))}
+
+      {/* Модалка профиля производителя */}
+      {selectedManufacturer && (
+        <ManufacturerProfileModal
+          manufacturerId={selectedManufacturer}
+          onClose={() => setSelectedManufacturer(null)}
+        />
+      )}
     </div>
   );
 };
