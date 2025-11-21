@@ -92,12 +92,16 @@ The project directory is structured for modularity, separating components, conte
     - Click on any order navigates to /order/:orderId route for detailed view
     - Shows production status inline for manufacturer's active orders
     - Indicates existing responses with "✏️ Вы откликнулись" badge in available orders feed
-  - **Manufacturer Profile Viewing (Nov 20, 2025)**:
+  - **Manufacturer Profile Viewing (Nov 20-21, 2025)**:
     - Created ManufacturerProfileModal component for customers to view full manufacturer details
     - Added getUserById() function to userService for fetching user data
-    - "Просмотреть профиль" button appears next to manufacturer name in OrderPage (customer view only)
+    - OrderPage: "Просмотреть профиль" button appears next to manufacturer name (customer view only)
+    - OrderDetail: "Профиль производителя" button replaces "Просмотреть отклики" after manufacturer selection
+    - ManufacturersList: Removed email/phone display for privacy, added "💬 Написать" button for direct messaging
+    - ManufacturersList: Click on manufacturer card opens full profile modal with all details
     - Modal displays: company info, contact details, verification badge, production photos, portfolio gallery
     - Full-screen image viewer for production/portfolio photos with click-to-expand functionality
+    - Direct messaging integration: "Написать" button navigates to /messenger with direct chat context
   - **Currency Standardization (Nov 21, 2025)**:
     - Replaced ₸ symbol with "сом" across entire application (OrderPage, CustomerDashboard stats, ManufacturerDashboard, MessengerPage)
     - All budget, price, and revenue displays now consistently show "сом" suffix
