@@ -144,7 +144,9 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-2xl font-bold text-gray-900">{manufacturer.company || manufacturer.displayName}</h3>
-                <p className="text-gray-600">{manufacturer.email}</p>
+                {verification && (
+                  <p className="text-sm text-gray-600 mt-1">Верифицированный производитель</p>
+                )}
               </div>
               {verification && (
                 <div className="flex items-center bg-green-100 text-green-800 px-4 py-2 rounded-full">
@@ -157,28 +159,34 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-              {manufacturer.phone && (
-                <div>
-                  <span className="font-semibold text-gray-700">Телефон:</span>
-                  <p className="text-gray-900">{manufacturer.phone}</p>
-                </div>
-              )}
               {(verification?.address || manufacturer.address) && (
                 <div>
-                  <span className="font-semibold text-gray-700">Адрес:</span>
+                  <span className="font-semibold text-gray-700">📍 Адрес:</span>
                   <p className="text-gray-900">{verification?.address || manufacturer.address}</p>
                 </div>
               )}
               {manufacturer.experience && (
                 <div>
-                  <span className="font-semibold text-gray-700">Опыт работы:</span>
+                  <span className="font-semibold text-gray-700">⏱ Опыт работы:</span>
                   <p className="text-gray-900">{manufacturer.experience}</p>
                 </div>
               )}
               {manufacturer.employees && (
                 <div>
-                  <span className="font-semibold text-gray-700">Количество работников:</span>
+                  <span className="font-semibold text-gray-700">👥 Количество работников:</span>
                   <p className="text-gray-900">{manufacturer.employees}</p>
+                </div>
+              )}
+              {verification?.createdAt && (
+                <div>
+                  <span className="font-semibold text-gray-700">📅 На платформе с:</span>
+                  <p className="text-gray-900">
+                    {verification.createdAt?.toDate?.() 
+                      ? verification.createdAt.toDate().toLocaleDateString('ru-RU', { year: 'numeric', month: 'long' })
+                      : manufacturer.createdAt?.toDate?.()
+                      ? manufacturer.createdAt.toDate().toLocaleDateString('ru-RU', { year: 'numeric', month: 'long' })
+                      : 'Недавно'}
+                  </p>
                 </div>
               )}
             </div>
