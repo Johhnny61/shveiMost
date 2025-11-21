@@ -110,6 +110,17 @@ The project directory is structured for modularity, separating components, conte
     - Customers can now read manufacturer data for selection and profile viewing
     - Manufacturers can read customer data for order communication
     - **CRITICAL**: Rules must be manually deployed via Firebase Console: `firebase deploy --only firestore:rules`
+  - **Manufacturer Profile System Improvements (Nov 21, 2025)**:
+    - ManufacturerProfileModal now loads verification data from BOTH `verifications` and `verification_requests` collections
+    - Implemented intelligent data merging: request-era data has priority for scalar fields (bank_details, address, description), while all photo arrays are unioned
+    - Deep merge of `documents` object: preserves legacy fields (innUrl, certificateUrl) while allowing request-era updates
+    - Photo arrays unified: productionPhotos + documents.photoUrls merged and deduped, same for portfolioPhotos + documents.portfolioUrls
+    - Gallery display combines all sources (3 total: legacy productionPhotos, request productionPhotos, documents.photoUrls) with deduplication
+    - Manufacturer list cards enhanced: shows address, experience, employees, description; removed email/phone for privacy
+    - Document availability badges: "📄 ИНН и документы" and "💳 Банковские реквизиты" displayed for verified manufacturers
+    - Profile button removed from OrderDetail manufacturer name display (kept only in actions footer)
+    - Complete backward compatibility: works with legacy-only, request-only, or mixed verification data
+    - **KNOWN ISSUE**: permission-denied error in browser console until Firestore rules are manually deployed (see line 112)
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage
