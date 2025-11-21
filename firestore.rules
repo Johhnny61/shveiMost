@@ -68,12 +68,19 @@ service cloud.firestore {
                        request.resource.data.customerId == request.auth.uid &&
                        request.resource.data.keys().hasAll(['title', 'category', 'quantity', 'description']);
       
-      // Обновление: заказчик может обновлять свои заказы, производитель - выбранные заказы, админ - любые, тестеры - любые
+      // Обновление: 
+      // - Админ и тестеры могут обновлять любые заказы
+      // - Заказчик может обновлять свои заказы
+      // - Производитель может обновлять выбранные заказы (обновление статуса производства)
+      // - Производитель может добавлять отклики в открытые заказы (только поле responses)
       allow update: if isAdmin() || 
                        hasRole('tester_customer') ||
                        hasRole('tester_manufacturer') ||
                        (isCustomer() && resource.data.customerId == request.auth.uid) ||
-                       (isManufacturer() && resource.data.selectedManufacturerId == request.auth.uid);
+                       (isManufacturer() && resource.data.selectedManufacturerId == request.auth.uid) ||
+                       (isManufacturer() && 
+                        resource.data.status == 'open' && 
+                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['responses', 'updatedAt']));
       
       // Удаление: только админ
       allow delete: if isAdmin();
