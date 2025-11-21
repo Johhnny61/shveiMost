@@ -412,7 +412,7 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
                     {order.budget && (
                       <>
                         <span>•</span>
-                        <span className="font-semibold text-gray-900">{order.budget.toLocaleString()} ₸</span>
+                        <span className="font-semibold text-gray-900">{order.budget.toLocaleString()} сом</span>
                       </>
                     )}
                     <span>•</span>
@@ -618,7 +618,7 @@ const MyOrders = ({ canAccess, orders, loading, onRefresh, onOpenChat }) => {
                     <>
                       <span>•</span>
                       <span className="font-semibold text-green-600">
-                        {order.selectedResponse.proposedPrice.toLocaleString()} ₸
+                        {order.selectedResponse.proposedPrice.toLocaleString()} сом
                       </span>
                     </>
                   )}

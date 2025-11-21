@@ -788,7 +788,7 @@ const OrderDetailsPanel = ({ order, loading }) => {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <p className="text-xs text-gray-500 mb-1">💰 Бюджет</p>
-              <p className="font-semibold text-gray-900">{order.budget?.toLocaleString()} ₸</p>
+              <p className="font-semibold text-gray-900">{order.budget?.toLocaleString()} сом</p>
             </div>
             <div>
               <p className="text-xs text-gray-500 mb-1">📦 Количество</p>
@@ -830,7 +830,7 @@ const OrderDetailsPanel = ({ order, loading }) => {
             <h4 className="text-sm font-semibold text-blue-900 mb-2">✅ Принятый отклик</h4>
             <div>
               <p className="text-xs text-blue-700 mb-1">Цена</p>
-              <p className="font-semibold text-blue-900">{order.selectedResponse.proposedPrice?.toLocaleString()} ₸</p>
+              <p className="font-semibold text-blue-900">{order.selectedResponse.proposedPrice?.toLocaleString()} сом</p>
             </div>
             <div>
               <p className="text-xs text-blue-700 mb-1">Срок</p>

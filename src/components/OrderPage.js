@@ -214,7 +214,7 @@ const OrderPage = () => {
             {order.budget && (
               <div>
                 <label className="text-sm font-medium text-gray-600">Бюджет</label>
-                <p className="text-lg text-gray-900">{order.budget.toLocaleString()} ₸</p>
+                <p className="text-lg text-gray-900">{order.budget.toLocaleString()} сом</p>
               </div>
             )}
             {order.selectedManufacturerName && (
@@ -236,7 +236,7 @@ const OrderPage = () => {
             {order.selectedResponse?.proposedPrice && (
               <div>
                 <label className="text-sm font-medium text-gray-600">Согласованная цена</label>
-                <p className="text-lg font-bold text-green-600">{order.selectedResponse.proposedPrice.toLocaleString()} ₸</p>
+                <p className="text-lg font-bold text-green-600">{order.selectedResponse.proposedPrice.toLocaleString()} сом</p>
               </div>
             )}
           </div>

@@ -9,6 +9,7 @@ import {
   getProductionStatusText,
   confirmOrderCompletion
 } from '../services/orderService';
+import { getVerifiedManufacturers } from '../services/userService';
 import CreateOrderForm from './CreateOrderForm';
 import ChatModal from './ChatModal';
 import EditOrderModal from './EditOrderModal';
@@ -104,7 +105,7 @@ const CustomerDashboard = () => {
             <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-4">💰</div>
             <div className="text-center md:text-left">
               <p className="text-xs md:text-sm font-medium text-gray-600">Сумма</p>
-              <p className="text-lg md:text-2xl font-bold text-gray-900">{stats.totalSpent.toLocaleString()}</p>
+              <p className="text-lg md:text-2xl font-bold text-gray-900">{stats.totalSpent.toLocaleString()} сом</p>
             </div>
           </div>
         </div>
@@ -326,7 +327,7 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
               <div className="flex items-center gap-3 ml-4">
                 {order.selectedResponse?.proposedPrice && (
                   <span className="text-sm font-bold text-gray-900 hidden sm:block">
-                    {order.selectedResponse.proposedPrice.toLocaleString()} ₸
+                    {order.selectedResponse.proposedPrice.toLocaleString()} сом
                   </span>
                 )}
                 <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusStyles(order.status)}`}>
@@ -409,7 +410,7 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
           {order.budget && (
             <div>
               <label className="text-sm font-medium text-gray-600">Бюджет</label>
-              <p className="text-lg text-gray-900">{order.budget.toLocaleString()} ₸</p>
+              <p className="text-lg text-gray-900">{order.budget.toLocaleString()} сом</p>
             </div>
           )}
           {order.selectedManufacturerName && (
@@ -421,7 +422,7 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
           {order.selectedResponse?.proposedPrice && (
             <div>
               <label className="text-sm font-medium text-gray-600">Согласованная цена</label>
-              <p className="text-lg font-bold text-green-600">{order.selectedResponse.proposedPrice.toLocaleString()} ₸</p>
+              <p className="text-lg font-bold text-green-600">{order.selectedResponse.proposedPrice.toLocaleString()} сом</p>
             </div>
           )}
           <div>
@@ -528,11 +529,8 @@ const ManufacturersList = () => {
   const loadManufacturers = async () => {
     try {
       setLoading(true);
-      const { getAllUsers } = await import('../services/userService');
-      const users = await getAllUsers('manufacturer');
-      // Фильтруем только верифицированных производителей
-      const verifiedManufacturers = users.filter(u => u.verified || u.isVerified);
-      setManufacturers(verifiedManufacturers);
+      const users = await getVerifiedManufacturers();
+      setManufacturers(users);
     } catch (error) {
       console.error('Ошибка загрузки производителей:', error);
     } finally {
@@ -773,7 +771,7 @@ const ProfileSection = ({ profileSection, setProfileSection }) => {
             {/* Оборот в месяц */}
             <div className="mb-4">
               <label className="block text-sm font-medium text-gray-600 mb-2">
-                Оборот в месяц (₸)
+                Оборот в месяц (сом)
               </label>
               {editMode ? (
                 <input
@@ -786,7 +784,7 @@ const ProfileSection = ({ profileSection, setProfileSection }) => {
               ) : (
                 <p className="text-lg text-gray-900">
                   {currentUser?.monthlyRevenue 
-                    ? `${parseInt(currentUser.monthlyRevenue).toLocaleString()} ₸`
+                    ? `${parseInt(currentUser.monthlyRevenue).toLocaleString()} сом`
                     : 'Не указано'
                   }
                 </p>

@@ -108,6 +108,41 @@ export const getAllUsers = async (role = 'all') => {
 };
 
 /**
+ * Получает верифицированных производителей
+ * @returns {Promise<Array>} Список верифицированных производителей
+ */
+export const getVerifiedManufacturers = async () => {
+  try {
+    // Простой запрос только по роли
+    const q = query(
+      collection(db, 'users'),
+      where('role', '==', 'manufacturer')
+    );
+    
+    const querySnapshot = await getDocs(q);
+    const manufacturers = [];
+    
+    querySnapshot.forEach((doc) => {
+      const data = doc.data();
+      // Фильтруем верифицированных на клиенте
+      if (data.verified || data.isVerified) {
+        manufacturers.push({
+          id: doc.id,
+          ...data,
+          createdAt: data.createdAt?.toDate?.() || data.createdAt,
+          lastLoginAt: data.lastLoginAt?.toDate?.() || data.lastLoginAt
+        });
+      }
+    });
+
+    return manufacturers;
+  } catch (error) {
+    console.error('❌ Ошибка получения производителей:', error);
+    throw new Error('Не удалось загрузить производителей');
+  }
+};
+
+/**
  * Получает заявки на верификацию производителей
  * @param {string} status - Фильтр по статусу ('pending', 'approved', 'rejected', 'all')
  * @returns {Promise<Array>} Список заявок на верификацию
