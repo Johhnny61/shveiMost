@@ -98,6 +98,14 @@ The project directory is structured for modularity, separating components, conte
     - "Просмотреть профиль" button appears next to manufacturer name in OrderPage (customer view only)
     - Modal displays: company info, contact details, verification badge, production photos, portfolio gallery
     - Full-screen image viewer for production/portfolio photos with click-to-expand functionality
+  - **Currency Standardization (Nov 21, 2025)**:
+    - Replaced ₸ symbol with "сом" across entire application (OrderPage, CustomerDashboard stats, ManufacturerDashboard, MessengerPage)
+    - All budget, price, and revenue displays now consistently show "сом" suffix
+  - **Firestore Security Rules Update (Nov 21, 2025)**:
+    - Updated users collection read permissions to allow customers to view manufacturer profiles
+    - Customers can now read manufacturer data for selection and profile viewing
+    - Manufacturers can read customer data for order communication
+    - **CRITICAL**: Rules must be manually deployed via Firebase Console: `firebase deploy --only firestore:rules`
 
 ## External Dependencies
 -   **Firebase**: Authentication, Firestore, Storage

@@ -35,8 +35,15 @@ service cloud.firestore {
 
     // === ПОЛЬЗОВАТЕЛИ ===
     match /users/{userId} {
-      // Чтение: пользователь может читать свои данные, админ - все
-      allow read: if isOwner(userId) || isAdmin();
+      // Чтение: 
+      // - Пользователь может читать свои данные
+      // - Админ может читать все
+      // - Заказчики могут читать данные производителей (для выбора исполнителя)
+      // - Производители могут читать данные заказчиков (для связи по заказам)
+      allow read: if isOwner(userId) || 
+                     isAdmin() ||
+                     (isAuthenticated() && resource.data.role == 'manufacturer') ||
+                     (isAuthenticated() && isManufacturer() && resource.data.role == 'customer');
       
       // Создание: только при регистрации своего профиля
       allow create: if isOwner(userId) && 
