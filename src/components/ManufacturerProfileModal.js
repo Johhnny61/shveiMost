@@ -29,18 +29,16 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
         let legacyData = null;
         let requestData = null;
         
-        // Загружаем из старой коллекции verifications
+        // Загружаем из старой коллекции verifications (только approved)
         const verificationsQuery = query(
           collection(db, 'verifications'),
-          where('userId', '==', manufacturerId)
+          where('userId', '==', manufacturerId),
+          where('status', '==', 'approved')
         );
         const verificationsSnapshot = await getDocs(verificationsQuery);
         
         verificationsSnapshot.forEach((doc) => {
-          const data = doc.data();
-          if (data.status === 'approved') {
-            legacyData = data;
-          }
+          legacyData = doc.data();
         });
         
         // Загружаем из verification_requests (приоритетный источник)

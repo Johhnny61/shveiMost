@@ -9,10 +9,11 @@ import { db } from '../firebase';
  * - verifications (legacy данные верификации)
  * - verification_requests (новые данные верификации)
  * 
- * @param {string} userId - ID пользователя
+ * @param {string} userId - ID производителя
+ * @param {string} currentUserId - ID текущего пользователя (для проверки владельца)
  * @returns {Object} { profile, verification, loading, error, refresh }
  */
-export const useManufacturerProfile = (userId) => {
+export const useManufacturerProfile = (userId, currentUserId = null) => {
   const [profile, setProfile] = useState(null);
   const [verification, setVerification] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -52,21 +53,26 @@ export const useManufacturerProfile = (userId) => {
 
       // Legacy коллекция verifications
       try {
-        const verificationsQuery = query(
-          collection(db, 'verifications'),
-          where('userId', '==', userId)
-        );
+        const isOwner = currentUserId === userId;
+        
+        // Если смотрит владелец - загружаем все, если нет - только approved
+        const verificationsQuery = isOwner
+          ? query(collection(db, 'verifications'), where('userId', '==', userId))
+          : query(
+              collection(db, 'verifications'),
+              where('userId', '==', userId),
+              where('status', '==', 'approved')
+            );
+        
         const verificationsSnapshot = await getDocs(verificationsQuery);
         
         verificationsSnapshot.forEach((doc) => {
           const data = doc.data();
-          if (data.status === 'approved') {
-            legacyData = {
-              ...data,
-              createdAt: data.createdAt?.toDate?.() || data.createdAt,
-              updatedAt: data.updatedAt?.toDate?.() || data.updatedAt
-            };
-          }
+          legacyData = {
+            ...data,
+            createdAt: data.createdAt?.toDate?.() || data.createdAt,
+            updatedAt: data.updatedAt?.toDate?.() || data.updatedAt
+          };
         });
       } catch (err) {
         console.warn('Ошибка загрузки legacy верификации:', err);
@@ -74,17 +80,21 @@ export const useManufacturerProfile = (userId) => {
 
       // Новая коллекция verification_requests
       try {
-        const requestsQuery = query(
-          collection(db, 'verification_requests'),
-          where('userId', '==', userId)
-        );
+        const isOwner = currentUserId === userId;
+        
+        // Если смотрит владелец - загружаем все, если нет - только approved
+        const requestsQuery = isOwner
+          ? query(collection(db, 'verification_requests'), where('userId', '==', userId))
+          : query(
+              collection(db, 'verification_requests'),
+              where('userId', '==', userId),
+              where('status', '==', 'approved')
+            );
+        
         const requestsSnapshot = await getDocs(requestsQuery);
         
-        // Фильтруем на клиенте, чтобы избежать composite index
-        const approvedDocs = requestsSnapshot.docs.filter(doc => doc.data().status === 'approved');
-        
-        if (approvedDocs.length > 0) {
-          const data = approvedDocs[0].data();
+        if (requestsSnapshot.docs.length > 0) {
+          const data = requestsSnapshot.docs[0].data();
           requestData = {
             ...data,
             createdAt: data.createdAt?.toDate?.() || data.createdAt,

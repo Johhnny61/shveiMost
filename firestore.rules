@@ -139,12 +139,12 @@ service cloud.firestore {
       // Чтение: 
       // - Владелец
       // - Админ и тестеры
-      // - Заказчики могут читать ОДОБРЕННЫЕ верификации (для просмотра профилей производителей)
+      // - Любой аутентифицированный пользователь может читать ОДОБРЕННЫЕ верификации
       allow read: if isAdmin() || 
                      hasRole('tester_manufacturer') ||
                      hasRole('tester_customer') ||
                      resource.data.userId == request.auth.uid ||
-                     (isCustomer() && resource.data.status == 'approved');
+                     (isAuthenticated() && resource.data.status == 'approved');
       
       // Создание: производители и тестеры
       allow create: if (isManufacturer() || hasRole('tester_manufacturer')) && 
@@ -162,12 +162,12 @@ service cloud.firestore {
       // Чтение: 
       // - Владелец заявки
       // - Админ и тестеры
-      // - Заказчики могут читать ОДОБРЕННЫЕ заявки (для просмотра профилей производителей)
+      // - Любой аутентифицированный пользователь может читать ОДОБРЕННЫЕ заявки
       allow read: if isAdmin() || 
                      hasRole('tester_manufacturer') ||
                      hasRole('tester_customer') ||
                      resource.data.userId == request.auth.uid ||
-                     (isCustomer() && resource.data.status == 'approved');
+                     (isAuthenticated() && resource.data.status == 'approved');
       
       // Создание: производители и тестеры могут подавать заявки
       allow create: if (isManufacturer() || hasRole('tester_manufacturer')) && 

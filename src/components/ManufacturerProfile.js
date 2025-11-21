@@ -17,7 +17,7 @@ const ManufacturerProfile = ({
   setShowPaymentModal
 }) => {
   const { currentUser, logout } = useAuth();
-  const { profile, verification, loading, error, refresh } = useManufacturerProfile(currentUser?.uid);
+  const { profile, verification, loading, error, refresh } = useManufacturerProfile(currentUser?.uid, currentUser?.uid);
   const [selectedImage, setSelectedImage] = useState(null);
 
   if (loading) {

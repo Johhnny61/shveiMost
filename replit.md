@@ -18,6 +18,12 @@ The platform features an adaptive design, a Telegram-style chat interface for us
 ### Technical Implementations
 The frontend is developed with React 18 and React Router. Firebase (Authentication, Firestore, Storage) serves as the backend. The system supports Administrator, Customer, Manufacturer, and Tester roles.
 
+**Performance & Security Optimizations:**
+- Firestore rules optimized to prevent INTERNAL ASSERTION FAILED errors by minimizing get() calls
+- Client-side query filtering for verifications: owner sees all data, others see only approved items
+- Conditional queries in useManufacturerProfile hook based on viewer vs. owner context
+- Storage rules enforce file size limits and type validation for uploads
+
 Key features include:
 -   **Order Management**: Comprehensive order creation with image uploads, categorization, deadline/budget setting, status tracking, and a manufacturer response system for submitting proposals. Customers can edit open orders and manage manufacturer responses.
 -   **Chat System**: Real-time messaging with text, image, and file support, read indicators, and notifications. A standalone MessengerPage provides a unified messaging experience, including direct chats between users and administrators.
