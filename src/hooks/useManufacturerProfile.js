@@ -76,13 +76,15 @@ export const useManufacturerProfile = (userId) => {
       try {
         const requestsQuery = query(
           collection(db, 'verification_requests'),
-          where('userId', '==', userId),
-          where('status', '==', 'approved')
+          where('userId', '==', userId)
         );
         const requestsSnapshot = await getDocs(requestsQuery);
         
-        if (!requestsSnapshot.empty) {
-          const data = requestsSnapshot.docs[0].data();
+        // Фильтруем на клиенте, чтобы избежать composite index
+        const approvedDocs = requestsSnapshot.docs.filter(doc => doc.data().status === 'approved');
+        
+        if (approvedDocs.length > 0) {
+          const data = approvedDocs[0].data();
           requestData = {
             ...data,
             createdAt: data.createdAt?.toDate?.() || data.createdAt,
