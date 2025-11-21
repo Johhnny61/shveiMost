@@ -26,21 +26,10 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
 
       // Загружаем данные верификации из обеих коллекций и мержим
       try {
-        let mergedVerification = {};
+        let legacyData = null;
+        let requestData = null;
         
-        // Загружаем из verification_requests
-        const verificationRequestsQuery = query(
-          collection(db, 'verification_requests'),
-          where('userId', '==', manufacturerId),
-          where('status', '==', 'approved')
-        );
-        const requestsSnapshot = await getDocs(verificationRequestsQuery);
-        
-        if (!requestsSnapshot.empty) {
-          mergedVerification = { ...requestsSnapshot.docs[0].data() };
-        }
-        
-        // Загружаем из старой коллекции verifications для backward compatibility
+        // Загружаем из старой коллекции verifications
         const verificationsQuery = query(
           collection(db, 'verifications'),
           where('userId', '==', manufacturerId)
@@ -50,19 +39,57 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
         verificationsSnapshot.forEach((doc) => {
           const data = doc.data();
           if (data.status === 'approved') {
-            // Мержим данные - legacy поля (productionPhotos, portfolioPhotos) имеют приоритет если новых нет
-            mergedVerification = {
-              ...mergedVerification,
-              ...data,
-              // Сохраняем новые поля если они есть
-              documents: mergedVerification.documents || data.documents,
-              productionPhotos: data.productionPhotos || mergedVerification.productionPhotos,
-              portfolioPhotos: data.portfolioPhotos || mergedVerification.portfolioPhotos
-            };
+            legacyData = data;
           }
         });
         
-        if (Object.keys(mergedVerification).length > 0) {
+        // Загружаем из verification_requests (приоритетный источник)
+        const verificationRequestsQuery = query(
+          collection(db, 'verification_requests'),
+          where('userId', '==', manufacturerId),
+          where('status', '==', 'approved')
+        );
+        const requestsSnapshot = await getDocs(verificationRequestsQuery);
+        
+        if (!requestsSnapshot.empty) {
+          requestData = requestsSnapshot.docs[0].data();
+        }
+        
+        // Мержим данные: legacy сначала, потом request данные (приоритет для свежих данных)
+        if (legacyData || requestData) {
+          // Deep merge для объекта documents с объединением массивов
+          const legacyDocs = legacyData?.documents || {};
+          const requestDocs = requestData?.documents || {};
+          
+          const mergedDocuments = {
+            ...legacyDocs,
+            ...requestDocs,
+            // Объединяем массивы photoUrls и portfolioUrls
+            photoUrls: [
+              ...(legacyDocs.photoUrls || []),
+              ...(requestDocs.photoUrls || [])
+            ].filter((url, index, self) => url && self.indexOf(url) === index),
+            portfolioUrls: [
+              ...(legacyDocs.portfolioUrls || []),
+              ...(requestDocs.portfolioUrls || [])
+            ].filter((url, index, self) => url && self.indexOf(url) === index)
+          };
+          
+          const mergedVerification = {
+            ...(legacyData || {}),
+            ...(requestData || {}),
+            documents: mergedDocuments,
+            // Объединяем legacy массивы с новыми если они есть в requestData
+            productionPhotos: [
+              ...(legacyData?.productionPhotos || []),
+              ...(requestData?.productionPhotos || [])
+            ].filter((url, index, self) => url && self.indexOf(url) === index),
+            portfolioPhotos: [
+              ...(legacyData?.portfolioPhotos || []),
+              ...(requestData?.portfolioPhotos || [])
+            ].filter((url, index, self) => url && self.indexOf(url) === index)
+          };
+          
           setVerification(mergedVerification);
         }
       } catch (verificationError) {
@@ -201,89 +228,63 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
             </div>
           )}
 
-          {verification?.documents?.photoUrls && verification.documents.photoUrls.length > 0 && (
-            <div>
-              <h4 className="text-lg font-semibold text-gray-900 mb-3">📸 Фотографии производства</h4>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {verification.documents.photoUrls.map((url, index) => (
-                  <div 
-                    key={index}
-                    onClick={() => setSelectedImage(url)}
-                    className="aspect-square rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
-                  >
-                    <img 
-                      src={url} 
-                      alt={`Производство ${index + 1}`}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ))}
+          {(() => {
+            // Объединяем фотографии производства из обоих источников
+            const allProductionPhotos = [
+              ...(verification?.productionPhotos || []),
+              ...(verification?.documents?.photoUrls || [])
+            ].filter((url, index, self) => url && self.indexOf(url) === index);
+            
+            return allProductionPhotos.length > 0 ? (
+              <div>
+                <h4 className="text-lg font-semibold text-gray-900 mb-3">📸 Фотографии производства</h4>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {allProductionPhotos.map((url, index) => (
+                    <div 
+                      key={index}
+                      onClick={() => setSelectedImage(url)}
+                      className="aspect-square rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
+                    >
+                      <img 
+                        src={url} 
+                        alt={`Производство ${index + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            ) : null;
+          })()}
 
-          {verification && verification.productionPhotos && verification.productionPhotos.length > 0 && (
-            <div>
-              <h4 className="text-lg font-semibold text-gray-900 mb-3">📸 Фотографии производства</h4>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {verification.productionPhotos.map((url, index) => (
-                  <div 
-                    key={index}
-                    onClick={() => setSelectedImage(url)}
-                    className="aspect-square rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
-                  >
-                    <img 
-                      src={url} 
-                      alt={`Производство ${index + 1}`}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ))}
+          {(() => {
+            // Объединяем портфолио из обоих источников
+            const allPortfolioPhotos = [
+              ...(verification?.portfolioPhotos || []),
+              ...(verification?.documents?.portfolioUrls || [])
+            ].filter((url, index, self) => url && self.indexOf(url) === index);
+            
+            return allPortfolioPhotos.length > 0 ? (
+              <div>
+                <h4 className="text-lg font-semibold text-gray-900 mb-3">🎨 Портфолио работ</h4>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  {allPortfolioPhotos.map((url, index) => (
+                    <div 
+                      key={index}
+                      onClick={() => setSelectedImage(url)}
+                      className="aspect-square rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
+                    >
+                      <img 
+                        src={url} 
+                        alt={`Портфолио ${index + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-
-          {verification?.documents?.portfolioUrls && verification.documents.portfolioUrls.length > 0 && (
-            <div>
-              <h4 className="text-lg font-semibold text-gray-900 mb-3">🎨 Портфолио работ</h4>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {verification.documents.portfolioUrls.map((url, index) => (
-                  <div 
-                    key={index}
-                    onClick={() => setSelectedImage(url)}
-                    className="aspect-square rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
-                  >
-                    <img 
-                      src={url} 
-                      alt={`Портфолио ${index + 1}`}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {verification && verification.portfolioPhotos && verification.portfolioPhotos.length > 0 && (
-            <div>
-              <h4 className="text-lg font-semibold text-gray-900 mb-3">🎨 Портфолио работ</h4>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {verification.portfolioPhotos.map((url, index) => (
-                  <div 
-                    key={index}
-                    onClick={() => setSelectedImage(url)}
-                    className="aspect-square rounded-lg overflow-hidden cursor-pointer hover:opacity-90 transition-opacity"
-                  >
-                    <img 
-                      src={url} 
-                      alt={`Портфолио ${index + 1}`}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+            ) : null;
+          })()}
 
           {(verification?.description || manufacturer.description) && (
             <div>
