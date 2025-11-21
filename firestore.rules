@@ -7,15 +7,15 @@ service cloud.firestore {
       return request.auth != null;
     }
     
-    // Функция проверки роли пользователя
-    function hasRole(role) {
-      return isAuthenticated() && 
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
-    }
-    
     // Функция проверки владельца документа
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Функция проверки роли пользователя (только для НЕ-users коллекций)
+    function hasRole(role) {
+      return isAuthenticated() && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
     }
     
     // Функция проверки админа
@@ -37,13 +37,8 @@ service cloud.firestore {
     match /users/{userId} {
       // Чтение: 
       // - Пользователь может читать свои данные
-      // - Админ может читать все
-      // - Заказчики могут читать данные производителей (для выбора исполнителя)
-      // - Производители могут читать данные заказчиков (для связи по заказам)
-      allow read: if isOwner(userId) || 
-                     isAdmin() ||
-                     (isAuthenticated() && resource.data.role == 'manufacturer') ||
-                     (isAuthenticated() && isManufacturer() && resource.data.role == 'customer');
+      // - Любой аутентифицированный пользователь может читать профили (для просмотра производителей/заказчиков)
+      allow read: if isOwner(userId) || isAuthenticated();
       
       // Создание: только при регистрации своего профиля
       allow create: if isOwner(userId) && 
