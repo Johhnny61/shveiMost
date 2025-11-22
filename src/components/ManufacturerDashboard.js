@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { checkSubscriptionStatus } from '../services/subscriptionService';
 import { 
   getAvailableOrders, 
   getManufacturerOrders, 
@@ -41,7 +40,8 @@ const ManufacturerDashboard = () => {
   
   // Проверяем статус верификации и подписки
   const isVerified = currentUser?.verified || currentUser?.isVerified || currentUser?.role?.includes('tester');
-  const hasActiveSubscription = checkSubscriptionStatus(currentUser);
+  // Для проверки собственного статуса не передаем userId (используется маршрут без параметра)
+  const hasActiveSubscription = currentUser?.has_active_subscription || currentUser?.hasActiveSubscription || false;
   const canAccessOrders = isVerified && hasActiveSubscription;
 
   // Загружаем заказы при изменении доступа или активной вкладки
@@ -75,11 +75,11 @@ const ManufacturerDashboard = () => {
    * Загружает заказы производителя
    */
   const loadMyOrders = async () => {
-    if (!currentUser?.uid) return;
+    if (!currentUser?.id) return;
     
     try {
       setLoadingOrders(true);
-      const orders = await getManufacturerOrders(currentUser.uid);
+      const orders = await getManufacturerOrders(); // JWT токен автоматически передается
       setMyOrders(orders);
     } catch (error) {
       console.error('Ошибка загрузки моих заказов:', error);
@@ -486,7 +486,7 @@ const ProductionStatusManager = ({ order, currentUser, onUpdate }) => {
   const handleStatusUpdate = async () => {
     try {
       setIsUpdating(true);
-      await updateProductionStatus(order.id, selectedStatus, currentUser.uid);
+      await updateProductionStatus(order.id, selectedStatus, currentUser.id);
       showSuccess('Статус успешно обновлен');
       onUpdate();
     } catch (error) {
@@ -764,9 +764,10 @@ const SubscriptionTab = ({ setShowVerificationForm }) => {
   const { currentUser } = useAuth();
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   
-  const hasActiveSubscription = checkSubscriptionStatus(currentUser);
-  const subscriptionEndDate = currentUser?.subscriptionEndDate 
-    ? new Date(currentUser.subscriptionEndDate).toLocaleDateString('ru-RU')
+  // Используем данные о подписке из currentUser (уже загружены при входе)
+  const hasActiveSubscription = currentUser?.has_active_subscription || currentUser?.hasActiveSubscription || false;
+  const subscriptionEndDate = currentUser?.subscription_end_date || currentUser?.subscriptionEndDate 
+    ? new Date(currentUser.subscription_end_date || currentUser.subscriptionEndDate).toLocaleDateString('ru-RU')
     : null;
   
   // Проверяем скоро ли истечет подписка (менее 7 дней)
@@ -1071,8 +1072,7 @@ const ResponseModal = ({ order, currentUser, existingResponse, onClose, onSucces
       if (isEditing) {
         // Редактируем существующий отклик
         // Используем уникальный ID отклика для точного поиска
-        const { doc, getDoc, updateDoc, serverTimestamp } = await import('firebase/firestore');
-        const { db } = await import('../firebase');
+        // TODO: implement with API
         
         // Валидация числового ввода (поддержка дробных цен)
         const parsedPrice = parseFloat(formData.proposedPrice);
@@ -1110,9 +1110,9 @@ const ResponseModal = ({ order, currentUser, existingResponse, onClose, onSucces
         }
       } else {
         // Добавляем новый отклик
-        await submitOrderResponse(order.id, currentUser.uid, {
-          manufacturerName: currentUser.displayName || currentUser.email,
-          company: currentUser.company || currentUser.displayName || currentUser.email,
+        await submitOrderResponse(order.id, currentUser.id, {
+          manufacturerName: currentUser.name || currentUser.email,
+          company: currentUser.company || currentUser.name || currentUser.email,
           proposedPrice: formData.proposedPrice,
           proposedDeadline: formData.proposedDeadline,
           message: formData.message

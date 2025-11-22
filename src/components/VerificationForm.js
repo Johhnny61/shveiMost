@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { submitVerificationRequest } from '../services/userService';
+import { uploadImage, uploadImages } from '../services/uploadService';
 
 /**
  * Компонент формы подачи заявки на верификацию производителя
@@ -142,7 +143,51 @@ const VerificationForm = ({ onClose, onSuccess }) => {
       setLoading(true);
       setError('');
 
-      await submitVerificationRequest(currentUser.uid, formData, files);
+      // Загружаем файлы и получаем их URL
+      const documents = {};
+      
+      try {
+        // Загружаем ИНН
+        if (files.inn) {
+          const innResult = await uploadImage(files.inn);
+          documents.inn = innResult.url;
+        }
+        
+        // Загружаем свидетельство о регистрации
+        if (files.certificate) {
+          const certResult = await uploadImage(files.certificate);
+          documents.certificate = certResult.url;
+        }
+        
+        // Загружаем фотографии цеха
+        if (files.photos && files.photos.length > 0) {
+          const photosResult = await uploadImages(files.photos);
+          documents.photos = photosResult.urls || [];
+        }
+        
+        // Загружаем портфолио (если есть)
+        if (files.portfolio && files.portfolio.length > 0) {
+          const portfolioResult = await uploadImages(files.portfolio);
+          documents.portfolio = portfolioResult.urls || [];
+        }
+      } catch (uploadError) {
+        console.error('Ошибка загрузки файлов:', uploadError);
+        throw new Error(`Ошибка загрузки файлов: ${uploadError.message || 'Не удалось загрузить файлы. Проверьте размер файлов (максимум 10MB каждый).'}`);
+      }
+
+      // Формируем данные для отправки
+      const verificationData = {
+        manufacturerName: formData.manufacturerName,
+        email: formData.email,
+        phone: formData.phone,
+        company: formData.company || null,
+        address: formData.address || null,
+        description: formData.description || null,
+        documents: documents
+      };
+
+      // Отправляем заявку
+      const response = await submitVerificationRequest(verificationData);
       
       if (onSuccess) {
         onSuccess();
@@ -156,7 +201,16 @@ const VerificationForm = ({ onClose, onSuccess }) => {
       
     } catch (error) {
       console.error('Ошибка отправки заявки:', error);
-      setError('Ошибка отправки заявки: ' + error.message);
+      const errorMessage = error.message || 'Неизвестная ошибка';
+      
+      // Показываем понятное сообщение об ошибке
+      if (errorMessage.includes('Размер файла') || errorMessage.includes('10MB')) {
+        setError('Ошибка: Размер одного или нескольких файлов превышает 10MB. Пожалуйста, уменьшите размер файлов и попробуйте снова.');
+      } else if (errorMessage.includes('тип файла') || errorMessage.includes('mimetype')) {
+        setError('Ошибка: Недопустимый тип файла. Разрешены только изображения (JPEG, PNG, GIF, WebP).');
+      } else {
+        setError('Ошибка отправки заявки: ' + errorMessage);
+      }
     } finally {
       setLoading(false);
     }

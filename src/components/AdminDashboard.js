@@ -73,7 +73,7 @@ const AdminDashboard = () => {
   useEffect(() => {
     const loadStats = async () => {
       try {
-        // В будущем здесь будет загрузка реальной статистики из Firebase
+        // В будущем здесь будет загрузка реальной статистики из API
         // Пока используем заглушки
       } catch (error) {
         console.error('Ошибка загрузки статистики:', error);
@@ -104,7 +104,6 @@ const AdminDashboard = () => {
               { id: 'verification', name: 'Верификация', icon: '✅' },
               { id: 'subscriptions', name: 'Подписки', icon: '💳' },
               { id: 'orders', name: 'Заказы', icon: '📋' },
-              { id: 'messages', name: 'Сообщения', icon: '💬' },
               { id: 'settings', name: 'Настройки', icon: '⚙️' }
             ].map((tab) => (
               <button
@@ -130,7 +129,6 @@ const AdminDashboard = () => {
           {activeTab === 'verification' && <VerificationQueue />}
           {activeTab === 'subscriptions' && <SubscriptionsManagement />}
           {activeTab === 'orders' && <OrdersManagement />}
-          {activeTab === 'messages' && <AdminMessages />}
           {activeTab === 'settings' && <PlatformSettings />}
         </div>
       </div>
@@ -398,7 +396,7 @@ const UsersManagement = () => {
     }
 
     try {
-      // TODO: Удалить пользователя из Firebase
+      // TODO: Удалить пользователя из API
       console.log('Удаление пользователя', userId);
       alert(`✅ Пользователь "${userName}" удален`);
       loadUsers(); // Обновляем список
@@ -413,7 +411,7 @@ const UsersManagement = () => {
    */
   const handleSaveUser = async (updatedUser) => {
     try {
-      // TODO: Обновить данные пользователя в Firebase
+      // TODO: Обновить данные пользователя через API
       console.log('Сохранение пользователя:', updatedUser);
       alert('✅ Данные пользователя обновлены');
       setShowEditModal(false);
@@ -630,6 +628,8 @@ const VerificationQueue = () => {
   const [verifications, setVerifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(null);
+  const [selectedVerification, setSelectedVerification] = useState(null);
+  const [showModal, setShowModal] = useState(false);
 
   /**
    * Загружает заявки на верификацию при монтировании компонента
@@ -639,13 +639,39 @@ const VerificationQueue = () => {
   }, []);
 
   /**
+   * Парсит документы из JSON строки или объекта
+   * @param {string|Object} documents - Документы в формате JSON строки или объекта
+   * @returns {Object} Распарсенные документы
+   */
+  const parseDocuments = (documents) => {
+    if (!documents) return {};
+    
+    try {
+      // Если это строка, парсим её
+      if (typeof documents === 'string') {
+        return JSON.parse(documents);
+      }
+      // Если это уже объект, возвращаем как есть
+      return documents;
+    } catch (error) {
+      console.error('Ошибка парсинга документов:', error);
+      return {};
+    }
+  };
+
+  /**
    * Загружает заявки на верификацию
    */
   const loadVerificationRequests = async () => {
     try {
       setLoading(true);
       const requests = await getVerificationRequests('pending');
-      setVerifications(requests);
+      // Парсим документы для каждой заявки
+      const parsedRequests = requests.map(request => ({
+        ...request,
+        documents: parseDocuments(request.documents)
+      }));
+      setVerifications(parsedRequests);
     } catch (error) {
       console.error('❌ Ошибка загрузки заявок:', error);
     } finally {
@@ -662,7 +688,7 @@ const VerificationQueue = () => {
 
     try {
       setProcessing(request.id);
-      await approveVerification(request.id, request.userId, currentUser.uid);
+      await approveVerification(request.id, request.userId, currentUser?.id);
       
       // Перезагружаем список заявок
       await loadVerificationRequests();
@@ -685,7 +711,7 @@ const VerificationQueue = () => {
 
     try {
       setProcessing(request.id);
-      await rejectVerification(request.id, reason, currentUser.uid);
+      await rejectVerification(request.id, reason, currentUser?.id);
       
       // Перезагружаем список заявок
       await loadVerificationRequests();
@@ -699,11 +725,30 @@ const VerificationQueue = () => {
   };
 
   /**
+   * Открывает модальное окно с деталями заявки
+   * @param {Object} verification - Заявка на верификацию
+   */
+  const openModal = (verification) => {
+    setSelectedVerification(verification);
+    setShowModal(true);
+  };
+
+  /**
+   * Закрывает модальное окно
+   */
+  const closeModal = () => {
+    setShowModal(false);
+    setSelectedVerification(null);
+  };
+
+  /**
    * Открывает документ в новом окне
    * @param {string} url - URL документа
    */
   const viewDocument = (url) => {
-    window.open(url, '_blank');
+    if (url) {
+      window.open(url, '_blank');
+    }
   };
 
   if (loading) {
@@ -728,7 +773,7 @@ const VerificationQueue = () => {
         </div>
       </div>
 
-      <div className="space-y-6">
+      <div className="space-y-3">
         {verifications.length === 0 ? (
           <div className="text-center py-12 text-gray-500">
             <div className="text-6xl mb-4">✅</div>
@@ -740,94 +785,255 @@ const VerificationQueue = () => {
             </p>
           </div>
         ) : (
-          verifications.map((verification) => (
-            <div key={verification.id} className="card border-l-4 border-l-orange-500">
-              <div className="flex justify-between items-start mb-4">
-                <div>
-                  <h4 className="text-lg font-semibold text-gray-900">{verification.manufacturerName}</h4>
-                  <p className="text-gray-600">{verification.company}</p>
-                  <div className="mt-2 space-y-1 text-sm text-gray-500">
-                    <p>📧 {verification.email}</p>
-                    <p>📱 {verification.phone}</p>
-                    <span className="text-sm text-gray-500">Подано: {
-                      verification.submittedAt?.toDate ? 
-                        verification.submittedAt.toDate().toLocaleString('ru-RU') : 
-                        verification.submittedAt
-                    }</span>
+          verifications.map((verification) => {
+            const docs = verification.documents || {};
+            const hasDocs = docs.inn || docs.certificate || (docs.photos && docs.photos.length > 0) || (docs.portfolio && docs.portfolio.length > 0);
+            const submittedDate = verification.submittedAt 
+              ? new Date(verification.submittedAt).toLocaleDateString('ru-RU', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit'
+                })
+              : 'Не указано';
+
+            return (
+              <div 
+                key={verification.id} 
+                className="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow cursor-pointer"
+                onClick={() => openModal(verification)}
+              >
+                <div className="flex justify-between items-start">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-3 mb-2">
+                      <h4 className="text-lg font-semibold text-gray-900">
+                        {verification.manufacturerName || 'Без названия'}
+                      </h4>
+                      <span className="px-2 py-1 bg-orange-100 text-orange-700 text-xs font-medium rounded">
+                        ⏳ Ожидает
+                      </span>
+                    </div>
+                    
+                    <div className="grid grid-cols-2 gap-2 text-sm text-gray-600 mb-2">
+                      <div>
+                        <span className="font-medium">Компания:</span> {verification.company || 'Не указано'}
+                      </div>
+                      <div>
+                        <span className="font-medium">📧 Email:</span> {verification.email}
+                      </div>
+                      <div>
+                        <span className="font-medium">📱 Телефон:</span> {verification.phone}
+                      </div>
+                      <div>
+                        <span className="font-medium">📅 Подано:</span> {submittedDate}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 text-sm text-gray-500 mt-2">
+                      {hasDocs ? (
+                        <>
+                          <span>📄 Документы:</span>
+                          {docs.inn && <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded">ИНН</span>}
+                          {docs.certificate && <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded">Сертификат</span>}
+                          {docs.photos && docs.photos.length > 0 && (
+                            <span className="px-2 py-0.5 bg-green-100 text-green-700 rounded">
+                              📸 {docs.photos.length} фото
+                            </span>
+                          )}
+                          {docs.portfolio && docs.portfolio.length > 0 && (
+                            <span className="px-2 py-0.5 bg-purple-100 text-purple-700 rounded">
+                              💼 {docs.portfolio.length} работ
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-gray-400">Нет документов</span>
+                      )}
+                    </div>
                   </div>
-                </div>
-                
-                <div className="text-right">
-                  <div className="text-sm text-orange-600 font-medium mb-2">
-                    ⏳ Ожидает рассмотрения
+                  
+                  <div className="ml-4">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openModal(verification);
+                      }}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors"
+                    >
+                      👁️ Просмотр
+                    </button>
                   </div>
                 </div>
               </div>
-
-              <div className="border-t pt-4">
-                <h5 className="font-medium text-gray-900 mb-3">📄 Документы для проверки</h5>
-                
-                <div className="space-y-3 mt-4">
-                  {/* Документы - кнопки */}
-                  <div className="flex flex-wrap gap-2">
-                    {verification.documents?.innUrl && (
-                      <button 
-                        onClick={() => viewDocument(verification.documents.innUrl)}
-                        className="btn-secondary text-sm"
-                      >
-                        📄 ИНН
-                      </button>
-                    )}
-                    {verification.documents?.certificateUrl && (
-                      <button 
-                        onClick={() => viewDocument(verification.documents.certificateUrl)}
-                        className="btn-secondary text-sm"
-                      >
-                        🏛️ Сертификат
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Фотографии цеха - раскрываемая секция */}
-                  {verification.documents?.photoUrls?.length > 0 && (
-                    <ImageGallerySection
-                      title="📸 Фотографии производства"
-                      images={verification.documents.photoUrls}
-                      count={verification.documents.photoUrls.length}
-                    />
-                  )}
-
-                  {/* Портфолио - раскрываемая секция */}
-                  {verification.documents?.portfolioUrls?.length > 0 && (
-                    <ImageGallerySection
-                      title="💼 Портфолио работ"
-                      images={verification.documents.portfolioUrls}
-                      count={verification.documents.portfolioUrls.length}
-                    />
-                  )}
-                </div>
-                
-                <div className="flex space-x-2 mt-6">
-                  <button 
-                    onClick={() => handleReject(verification)}
-                    disabled={processing === verification.id}
-                    className="bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
-                  >
-                    {processing === verification.id ? '⏳' : '❌'} Отклонить
-                  </button>
-                  <button 
-                    onClick={() => handleApprove(verification)}
-                    disabled={processing === verification.id}
-                    className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
-                  >
-                    {processing === verification.id ? '⏳' : '✅'} Одобрить
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
+
+      {/* Модальное окно с деталями заявки */}
+      {showModal && selectedVerification && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex justify-between items-center">
+              <h2 className="text-2xl font-bold text-gray-900">
+                Заявка на верификацию: {selectedVerification.manufacturerName}
+              </h2>
+              <button
+                onClick={closeModal}
+                className="text-gray-400 hover:text-gray-600 text-2xl font-bold"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="p-6 space-y-6">
+              {/* Основная информация */}
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Название производителя</label>
+                  <p className="text-gray-900">{selectedVerification.manufacturerName}</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Компания</label>
+                  <p className="text-gray-900">{selectedVerification.company || 'Не указано'}</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                  <p className="text-gray-900">{selectedVerification.email}</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Телефон</label>
+                  <p className="text-gray-900">{selectedVerification.phone}</p>
+                </div>
+                {selectedVerification.address && (
+                  <div className="col-span-2">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Адрес</label>
+                    <p className="text-gray-900">{selectedVerification.address}</p>
+                  </div>
+                )}
+                {selectedVerification.description && (
+                  <div className="col-span-2">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Описание</label>
+                    <p className="text-gray-900 whitespace-pre-wrap">{selectedVerification.description}</p>
+                  </div>
+                )}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Дата подачи</label>
+                  <p className="text-gray-900">
+                    {selectedVerification.submittedAt 
+                      ? new Date(selectedVerification.submittedAt).toLocaleString('ru-RU')
+                      : 'Не указано'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Документы */}
+              <div className="border-t pt-6">
+                <h3 className="text-lg font-semibold text-gray-900 mb-4">📄 Документы</h3>
+                <div className="space-y-4">
+                  {/* ИНН */}
+                  {selectedVerification.documents?.inn && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">ИНН</label>
+                      <img 
+                        src={selectedVerification.documents.inn} 
+                        alt="ИНН" 
+                        className="max-w-xs max-h-64 border border-gray-200 rounded-lg cursor-pointer hover:opacity-80"
+                        onClick={() => viewDocument(selectedVerification.documents.inn)}
+                      />
+                    </div>
+                  )}
+
+                  {/* Свидетельство о регистрации */}
+                  {selectedVerification.documents?.certificate && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Свидетельство о регистрации</label>
+                      <img 
+                        src={selectedVerification.documents.certificate} 
+                        alt="Свидетельство" 
+                        className="max-w-xs max-h-64 border border-gray-200 rounded-lg cursor-pointer hover:opacity-80"
+                        onClick={() => viewDocument(selectedVerification.documents.certificate)}
+                      />
+                    </div>
+                  )}
+
+                  {/* Фотографии цеха */}
+                  {selectedVerification.documents?.photos && selectedVerification.documents.photos.length > 0 && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        📸 Фотографии производства ({selectedVerification.documents.photos.length})
+                      </label>
+                      <div className="grid grid-cols-3 gap-4">
+                        {selectedVerification.documents.photos.map((photo, index) => (
+                          <img 
+                            key={index}
+                            src={photo} 
+                            alt={`Фото цеха ${index + 1}`} 
+                            className="w-full h-48 object-cover border border-gray-200 rounded-lg cursor-pointer hover:opacity-80"
+                            onClick={() => viewDocument(photo)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Портфолио */}
+                  {selectedVerification.documents?.portfolio && selectedVerification.documents.portfolio.length > 0 && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">
+                        💼 Портфолио работ ({selectedVerification.documents.portfolio.length})
+                      </label>
+                      <div className="grid grid-cols-3 gap-4">
+                        {selectedVerification.documents.portfolio.map((work, index) => (
+                          <img 
+                            key={index}
+                            src={work} 
+                            alt={`Работа ${index + 1}`} 
+                            className="w-full h-48 object-cover border border-gray-200 rounded-lg cursor-pointer hover:opacity-80"
+                            onClick={() => viewDocument(work)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {!selectedVerification.documents?.inn && 
+                   !selectedVerification.documents?.certificate && 
+                   (!selectedVerification.documents?.photos || selectedVerification.documents.photos.length === 0) &&
+                   (!selectedVerification.documents?.portfolio || selectedVerification.documents.portfolio.length === 0) && (
+                    <p className="text-gray-500 text-center py-4">Документы не загружены</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Кнопки действий */}
+              <div className="border-t pt-6 flex justify-end gap-3">
+                <button
+                  onClick={() => {
+                    closeModal();
+                    handleReject(selectedVerification);
+                  }}
+                  disabled={processing === selectedVerification.id}
+                  className="px-6 py-2 bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-medium rounded-lg transition-colors"
+                >
+                  {processing === selectedVerification.id ? '⏳' : '❌'} Отклонить
+                </button>
+                <button
+                  onClick={() => {
+                    closeModal();
+                    handleApprove(selectedVerification);
+                  }}
+                  disabled={processing === selectedVerification.id}
+                  className="px-6 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-medium rounded-lg transition-colors"
+                >
+                  {processing === selectedVerification.id ? '⏳' : '✅'} Одобрить
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -878,7 +1084,7 @@ const SubscriptionsManagement = () => {
 
     try {
       setProcessing(request.id);
-      await approvePayment(request.id, request.userId, endDate, currentUser.uid);
+      await approvePayment(request.id, request.userId, endDate, currentUser?.id);
       
       // Обновляем список заявок
       await loadPaymentRequests();
@@ -901,7 +1107,7 @@ const SubscriptionsManagement = () => {
 
     try {
       setProcessing(request.id);
-      await rejectPayment(request.id, reason, currentUser.uid);
+      await rejectPayment(request.id, reason, currentUser?.id);
       
       // Обновляем список заявок
       await loadPaymentRequests();
@@ -1100,7 +1306,7 @@ const AdminMessages = () => {
     try {
       setLoading(true);
       const usersList = await getAllUsers('all');
-      setUsers(usersList.filter(u => u.id !== currentUser.uid));
+      setUsers(usersList.filter(u => u.id !== currentUser?.id));
     } catch (error) {
       console.error('❌ Ошибка загрузки пользователей:', error);
     } finally {
@@ -1357,7 +1563,7 @@ const PlatformSettings = () => {
     setMessage('');
     
     try {
-      // TODO: Сохранить настройки в Firebase
+      // TODO: Сохранить настройки через API
       await new Promise(resolve => setTimeout(resolve, 1000)); // Имитация сохранения
       setMessage('✅ Настройки успешно сохранены');
     } catch (error) {

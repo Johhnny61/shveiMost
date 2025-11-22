@@ -71,7 +71,7 @@ const OrderPage = () => {
   const handleStatusUpdate = async () => {
     try {
       setIsUpdatingStatus(true);
-      await updateProductionStatus(order.id, selectedStatus, currentUser.uid);
+      await updateProductionStatus(order.id, selectedStatus, currentUser.id);
       showSuccess('Статус успешно обновлен');
       loadOrder();
     } catch (error) {
@@ -91,7 +91,7 @@ const OrderPage = () => {
     if (!confirmed) return;
     
     try {
-      await confirmOrderCompletion(order.id, currentUser.uid);
+      await confirmOrderCompletion(order.id, currentUser.id);
       showSuccess('Заказ успешно завершен!');
       loadOrder();
     } catch (error) {
@@ -117,12 +117,12 @@ const OrderPage = () => {
 
   const isManufacturer = currentUser.role === 'manufacturer' || currentUser.role === 'tester_manufacturer';
   const isCustomer = currentUser.role === 'customer' || currentUser.role === 'tester_customer';
-  const isMyOrder = order.customerId === currentUser.uid;
-  const isAssignedManufacturer = order.selectedManufacturerId === currentUser.uid;
+  const isMyOrder = order.customerId === currentUser.id;
+  const isAssignedManufacturer = order.selectedManufacturerId === currentUser.id;
   const canManage = isMyOrder || isAssignedManufacturer;
 
   // Получаем существующий отклик производителя
-  const myResponse = order.responses?.find(r => r.manufacturerId === currentUser.uid);
+  const myResponse = order.responses?.find(r => r.manufacturerId === currentUser.id);
   const isAwaitingConfirmation = order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION;
 
   const statusOptions = [

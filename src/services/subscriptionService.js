@@ -1,294 +1,394 @@
-import { 
-  collection, 
-  doc, 
-  addDoc, 
-  updateDoc, 
-  getDocs, 
-  query, 
-  where, 
-  orderBy, 
-  serverTimestamp 
-} from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage } from '../firebase';
-
 /**
- * Сервис для управления подписками производителей
- * Обрабатывает платежи, активацию подписок и контроль доступа
+ * Сервис для управления подписками и платежами через API
  */
 
+import api, { handleApiError } from '../config/api';
+
 /**
- * Отправляет заявку на оплату подписки
- * Производитель загружает чек/скриншот перевода для проверки админом
- * @param {string} userId - ID пользователя
- * @param {Object} paymentData - Данные платежа
- * @param {File} receiptFile - Файл чека/скриншота
- * @returns {Promise<string>} ID созданной заявки
+ * Получает статус подписки текущего пользователя
+ * @returns {Promise<Object>} Статус подписки
  */
-export const submitPayment = async (userId, paymentData, receiptFile) => {
+export const getSubscriptionStatus = async () => {
   try {
-    // Загружаем файл чека в Firebase Storage
-    if (!receiptFile || !receiptFile.name) {
-      throw new Error('Файл чека не выбран или повреждён');
-    }
-    
-    const receiptRef = ref(storage, `receipts/${userId}/${Date.now()}_${receiptFile.name}`);
-    const receiptSnapshot = await uploadBytes(receiptRef, receiptFile);
-    const receiptUrl = await getDownloadURL(receiptSnapshot.ref);
-
-    // Создаем заявку на оплату в Firestore
-    const paymentRequest = {
-      userId,
-      manufacturerName: paymentData.manufacturerName,
-      amount: paymentData.amount,
-      period: paymentData.period, // 'month' или 'quarter'
-      paymentMethod: paymentData.paymentMethod || 'Неизвестно', // M-Bank, Bakai Bank, etc.
-      paymentLink: paymentData.paymentLink || '', // Ссылка которую использовал пользователь
-      phone: paymentData.phone || '', // Телефон для SMS
-      receiptUrl,
-      receiptFileName: receiptFile.name,
-      status: 'pending', // pending, approved, rejected
-      submittedAt: serverTimestamp(),
-      processedAt: null,
-      processedBy: null,
-      activatedUntil: null,
-      notes: paymentData.notes || ''
-    };
-
-    const docRef = await addDoc(collection(db, 'payment_requests'), paymentRequest);
-    
-    console.log('✅ Заявка на оплату отправлена:', docRef.id);
-    return docRef.id;
-
+    const response = await api.get('/payments/subscription/status');
+    return response.data;
   } catch (error) {
-    console.error('❌ Ошибка отправки платежа:', error);
-    throw new Error('Не удалось отправить заявку на оплату');
+    console.error('❌ Ошибка получения статуса подписки:', error);
+    throw new Error(handleApiError(error, 'Не удалось получить статус подписки'));
   }
 };
 
 /**
- * Получает все заявки на оплату для админ-панели
- * @param {string} status - Фильтр по статусу ('pending', 'approved', 'rejected' или 'all')
- * @returns {Promise<Array>} Список заявок на оплату
+ * Подает заявку на оплату подписки
+ * @param {Object} paymentData - Данные оплаты
+ * @param {number} paymentData.amount - Сумма оплаты
+ * @param {string} paymentData.period - Период подписки (month/year)
+ * @param {string} paymentData.receiptUrl - URL чека
+ * @param {string} paymentData.receiptFileName - Имя файла чека
+ * @returns {Promise<Object>} Созданная заявка
  */
-export const getPaymentRequests = async (status = 'all') => {
+export const submitPaymentRequest = async (paymentData) => {
   try {
-    let querySnapshot;
+    const response = await api.post('/payments/request', paymentData);
     
-    if (status === 'all' || !status) {
-      // Получаем все заявки без сортировки (избегаем индекса)
-      querySnapshot = await getDocs(collection(db, 'payment_requests'));
-    } else {
-      // Простой запрос только с фильтрацией по статусу
-      const q = query(
-        collection(db, 'payment_requests'),
-        where('status', '==', status)
-      );
-      querySnapshot = await getDocs(q);
-    }
-    const requests = [];
-    
-    querySnapshot.forEach((doc) => {
-      requests.push({
-        id: doc.id,
-        ...doc.data(),
-        // Безопасная конвертация Timestamp в строку
-        submittedAt: doc.data().submittedAt && typeof doc.data().submittedAt.toDate === 'function'
-          ? doc.data().submittedAt.toDate().toLocaleDateString('ru-RU')
-          : doc.data().submittedAt || 'Не указано',
-        processedAt: doc.data().processedAt && typeof doc.data().processedAt.toDate === 'function'
-          ? doc.data().processedAt.toDate().toLocaleDateString('ru-RU')
-          : doc.data().processedAt || null
-      });
-    });
-
-    return requests;
-
+    console.log('✅ Заявка на оплату отправлена');
+    return response.data;
   } catch (error) {
-    console.error('❌ Ошибка получения заявок:', error);
-    throw new Error('Не удалось загрузить заявки на оплату');
+    console.error('❌ Ошибка отправки заявки на оплату:', error);
+    throw new Error(handleApiError(error, 'Не удалось отправить заявку на оплату'));
   }
 };
 
 /**
- * Одобряет заявку на оплату и активирует подписку
- * @param {string} paymentId - ID заявки на оплату
- * @param {string} userId - ID производителя
- * @param {Date} endDate - Дата окончания подписки
- * @param {string} adminId - ID администратора
- * @returns {Promise<void>}
+ * Получает историю заявок на оплату текущего пользователя
+ * @returns {Promise<Array>} История заявок на оплату
  */
-export const approvePayment = async (paymentId, userId, endDate, adminId) => {
+export const getPaymentHistory = async () => {
   try {
-    // Обновляем статус заявки на оплату
-    await updateDoc(doc(db, 'payment_requests', paymentId), {
-      status: 'approved',
-      processedAt: serverTimestamp(),
-      processedBy: adminId,
-      activatedUntil: endDate
-    });
-
-    // Активируем подписку пользователя
-    await updateDoc(doc(db, 'users', userId), {
-      hasActiveSubscription: true,
-      subscriptionEndDate: endDate.toISOString(),
-      subscriptionActivatedAt: serverTimestamp()
-    });
-
-    console.log('✅ Подписка активирована для пользователя:', userId);
-
-  } catch (error) {
-    console.error('❌ Ошибка активации подписки:', error);
-    throw new Error('Не удалось активировать подписку');
-  }
-};
-
-/**
- * Отклоняет заявку на оплату
- * @param {string} paymentId - ID заявки на оплату
- * @param {string} reason - Причина отклонения
- * @param {string} adminId - ID администратора
- * @returns {Promise<void>}
- */
-export const rejectPayment = async (paymentId, reason, adminId) => {
-  try {
-    await updateDoc(doc(db, 'payment_requests', paymentId), {
-      status: 'rejected',
-      processedAt: serverTimestamp(),
-      processedBy: adminId,
-      rejectionReason: reason
-    });
-
-    console.log('❌ Заявка на оплату отклонена:', paymentId);
-
-  } catch (error) {
-    console.error('❌ Ошибка отклонения платежа:', error);
-    throw new Error('Не удалось отклонить заявку');
-  }
-};
-
-/**
- * Получает историю платежей пользователя
- * @param {string} userId - ID пользователя
- * @returns {Promise<Array>} История платежей
- */
-export const getUserPayments = async (userId) => {
-  try {
-    const q = query(
-      collection(db, 'payment_requests'),
-      where('userId', '==', userId),
-      orderBy('submittedAt', 'desc')
-    );
-
-    const querySnapshot = await getDocs(q);
-    const payments = [];
-    
-    querySnapshot.forEach((doc) => {
-      payments.push({
-        id: doc.id,
-        ...doc.data(),
-        submittedAt: doc.data().submittedAt?.toDate()?.toLocaleDateString('ru-RU'),
-        processedAt: doc.data().processedAt?.toDate()?.toLocaleDateString('ru-RU')
-      });
-    });
-
-    return payments;
-
+    const response = await api.get('/payments/my-requests');
+    return response.data.requests;
   } catch (error) {
     console.error('❌ Ошибка получения истории платежей:', error);
-    throw new Error('Не удалось загрузить историю платежей');
+    throw new Error(handleApiError(error, 'Не удалось загрузить историю платежей'));
   }
 };
 
 /**
- * Проверяет актуальность подписки пользователя
- * @param {Object} user - Объект пользователя
- * @returns {boolean} true если подписка активна
+ * Загружает чек об оплате
+ * @param {File} receiptFile - Файл чека
+ * @returns {Promise<Object>} Данные загруженного файла
  */
-export const checkSubscriptionStatus = (user) => {
-  // Тестеры имеют безлимитный доступ
-  if (user?.role?.includes('tester')) {
+export const uploadPaymentReceipt = async (receiptFile) => {
+  try {
+    const formData = new FormData();
+    formData.append('receipt', receiptFile);
+
+    const response = await api.post('/uploads/payment-receipt', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data'
+      }
+    });
+
+    console.log('✅ Чек загружен');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка загрузки чека:', error);
+    throw new Error(handleApiError(error, 'Не удалось загрузить чек'));
+  }
+};
+
+/**
+ * Проверяет активность подписки
+ * @param {Object} subscription - Данные подписки
+ * @returns {boolean} Активна ли подписка
+ */
+export const isSubscriptionActive = (subscription) => {
+  if (!subscription) return false;
+  
+  // Для заказчиков подписка всегда активна (бесплатная)
+  if (subscription.subscriptionType === 'free') {
     return true;
   }
 
-  // Заказчики имеют бесплатный доступ
-  if (user?.role === 'customer') {
-    return true;
+  // Для производителей проверяем дату окончания
+  if (subscription.subscriptionEndDate) {
+    const endDate = new Date(subscription.subscriptionEndDate);
+    const now = new Date();
+    return endDate > now;
   }
 
-  // Админы имеют полный доступ
-  if (user?.role === 'admin') {
-    return true;
+  return subscription.hasActiveSubscription || false;
+};
+
+/**
+ * Получает количество дней до окончания подписки
+ * @param {Object} subscription - Данные подписки
+ * @returns {number|null} Количество дней или null если подписка бессрочная/неактивна
+ */
+export const getDaysUntilExpiration = (subscription) => {
+  if (!subscription || subscription.subscriptionType === 'free') {
+    return null; // Бесплатная подписка не истекает
   }
 
-  // Проверяем подписку производителя
-  if (user?.role === 'manufacturer') {
-    if (!user.hasActiveSubscription) {
-      return false;
+  if (subscription.subscriptionEndDate) {
+    const endDate = new Date(subscription.subscriptionEndDate);
+    const now = new Date();
+    const diffTime = endDate - now;
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    
+    return diffDays > 0 ? diffDays : 0;
+  }
+
+  return null;
+};
+
+/**
+ * Получает текст статуса подписки
+ * @param {Object} subscription - Данные подписки
+ * @returns {string} Текст статуса
+ */
+export const getSubscriptionStatusText = (subscription) => {
+  if (!subscription) {
+    return 'Статус неизвестен';
+  }
+
+  if (subscription.subscriptionType === 'free') {
+    return 'Бесплатная подписка';
+  }
+
+  if (!subscription.hasActiveSubscription) {
+    return 'Подписка неактивна';
+  }
+
+  const daysLeft = getDaysUntilExpiration(subscription);
+  
+  if (daysLeft === null) {
+    return 'Активная подписка';
+  }
+
+  if (daysLeft > 30) {
+    return 'Активная подписка';
+  } else if (daysLeft > 0) {
+    return `Осталось ${daysLeft} дней`;
+  } else {
+    return 'Подписка истекла';
+  }
+};
+
+/**
+ * Получает CSS класс для статуса подписки
+ * @param {Object} subscription - Данные подписки
+ * @returns {string} CSS классы
+ */
+export const getSubscriptionStatusStyle = (subscription) => {
+  if (!subscription) {
+    return 'bg-gray-100 text-gray-800';
+  }
+
+  if (subscription.subscriptionType === 'free') {
+    return 'bg-green-100 text-green-800';
+  }
+
+  if (!subscription.hasActiveSubscription) {
+    return 'bg-red-100 text-red-800';
+  }
+
+  const daysLeft = getDaysUntilExpiration(subscription);
+  
+  if (daysLeft === null || daysLeft > 30) {
+    return 'bg-green-100 text-green-800';
+  } else if (daysLeft > 7) {
+    return 'bg-yellow-100 text-yellow-800';
+  } else if (daysLeft > 0) {
+    return 'bg-orange-100 text-orange-800';
+  } else {
+    return 'bg-red-100 text-red-800';
+  }
+};
+
+/**
+ * Рассчитывает стоимость подписки
+ * @param {string} period - Период подписки (month/year)
+ * @returns {Object} Информация о стоимости
+ */
+export const getSubscriptionPrice = (period) => {
+  const prices = {
+    month: {
+      amount: 1500, // 1500 сом в месяц
+      currency: 'KGS',
+      period: 'месяц',
+      discount: 0
+    },
+    year: {
+      amount: 15000, // 15000 сом в год (скидка 2 месяца)
+      currency: 'KGS',
+      period: 'год',
+      discount: 3000 // экономия 3000 сом
     }
+  };
 
-    // Проверяем не истекла ли подписка
-    if (user.subscriptionEndDate) {
-      const endDate = new Date(user.subscriptionEndDate);
-      const now = new Date();
-      return endDate > now;
-    }
+  return prices[period] || prices.month;
+};
 
+/**
+ * Форматирует сумму в валюте
+ * @param {number} amount - Сумма
+ * @param {string} currency - Валюта
+ * @returns {string} Отформатированная сумма
+ */
+export const formatPrice = (amount, currency = 'KGS') => {
+  return new Intl.NumberFormat('ru-RU', {
+    style: 'currency',
+    currency: currency,
+    minimumFractionDigits: 0
+  }).format(amount);
+};
+
+/**
+ * Проверяет необходимость продления подписки
+ * @param {Object} subscription - Данные подписки
+ * @param {number} warningDays - За сколько дней предупреждать (по умолчанию 7)
+ * @returns {boolean} Нужно ли показывать уведомление о продлении
+ */
+export const shouldShowRenewalWarning = (subscription, warningDays = 7) => {
+  if (!subscription || subscription.subscriptionType === 'free') {
     return false;
   }
 
-  return false;
+  if (!subscription.hasActiveSubscription) {
+    return true; // Подписка уже неактивна
+  }
+
+  const daysLeft = getDaysUntilExpiration(subscription);
+  return daysLeft !== null && daysLeft <= warningDays;
 };
 
 /**
- * Получает информацию о тарифах подписки
- * @returns {Object} Информация о тарифах
+ * Получает статус заявки на оплату
+ * @param {string} status - Статус заявки
+ * @returns {Object} Информация о статусе
  */
-export const getSubscriptionPlans = () => {
-  return {
-    monthly: {
-      name: 'Месячная подписка',
-      price: 2000,
-      currency: 'сом',
-      period: 'month',
-      duration: '1 месяц',
-      features: [
-        'Доступ к ленте заказов',
-        'Неограниченные отклики',
-        'Чат с заказчиками',
-        'Управление профилем цеха'
-      ]
+export const getPaymentRequestStatus = (status) => {
+  const statuses = {
+    pending: {
+      text: 'На рассмотрении',
+      style: 'bg-yellow-100 text-yellow-800',
+      icon: '⏳'
     },
-    quarterly: {
-      name: 'Квартальная подписка',
-      price: 5500,
-      currency: 'сом',
-      period: 'quarter',
-      duration: '3 месяца',
-      savings: 500,
-      features: [
-        'Все возможности месячной подписки',
-        'Экономия 500 сом',
-        'Приоритетная поддержка',
-        'Расширенная статистика'
-      ]
+    approved: {
+      text: 'Одобрена',
+      style: 'bg-green-100 text-green-800',
+      icon: '✅'
+    },
+    rejected: {
+      text: 'Отклонена',
+      style: 'bg-red-100 text-red-800',
+      icon: '❌'
     }
+  };
+
+  return statuses[status] || {
+    text: status,
+    style: 'bg-gray-100 text-gray-800',
+    icon: '❓'
   };
 };
 
 /**
- * Вычисляет дату окончания подписки
- * @param {string} period - Период подписки ('month' или 'quarter')
- * @returns {Date} Дата окончания подписки
+ * Получает все заявки на оплату (для администратора)
+ * @returns {Promise<Array>} Список всех заявок на оплату
  */
-export const calculateSubscriptionEndDate = (period) => {
-  const now = new Date();
-  
+export const getPaymentRequests = async () => {
+  try {
+    const response = await api.get('/payments/all-requests');
+    return response.data.requests;
+  } catch (error) {
+    console.error('❌ Ошибка получения заявок на оплату:', error);
+    throw new Error(handleApiError(error, 'Не удалось получить заявки на оплату'));
+  }
+};
+
+/**
+ * Одобряет заявку на оплату (для администратора)
+ * @param {string} requestId - ID заявки на оплату
+ * @param {string} notes - Примечания администратора
+ * @returns {Promise<Object>} Обновленная заявка
+ */
+export const approvePayment = async (requestId, notes = '') => {
+  try {
+    const response = await api.put(`/payments/approve/${requestId}`, { notes });
+    
+    console.log('✅ Заявка на оплату одобрена');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка одобрения заявки:', error);
+    throw new Error(handleApiError(error, 'Не удалось одобрить заявку'));
+  }
+};
+
+/**
+ * Отклоняет заявку на оплату (для администратора)
+ * @param {string} requestId - ID заявки на оплату
+ * @param {string} reason - Причина отклонения
+ * @returns {Promise<Object>} Обновленная заявка
+ */
+export const rejectPayment = async (requestId, reason) => {
+  try {
+    const response = await api.put(`/payments/reject/${requestId}`, { 
+      rejectionReason: reason 
+    });
+    
+    console.log('✅ Заявка на оплату отклонена');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка отклонения заявки:', error);
+    throw new Error(handleApiError(error, 'Не удалось отклонить заявку'));
+  }
+};
+
+/**
+ * Рассчитывает дату окончания подписки
+ * @param {Date} currentEndDate - Текущая дата окончания (или null)
+ * @param {string} period - Период подписки (month/year)
+ * @returns {Date} Новая дата окончания подписки
+ */
+export const calculateSubscriptionEndDate = (currentEndDate, period) => {
+  const startDate = currentEndDate && new Date(currentEndDate) > new Date() 
+    ? new Date(currentEndDate) 
+    : new Date();
+    
   if (period === 'month') {
-    now.setMonth(now.getMonth() + 1);
-  } else if (period === 'quarter') {
-    now.setMonth(now.getMonth() + 3);
+    startDate.setMonth(startDate.getMonth() + 1);
+  } else if (period === 'year') {
+    startDate.setFullYear(startDate.getFullYear() + 1);
   }
   
-  return now;
+  return startDate;
 };
+
+/**
+ * Проверяет статус подписки пользователя
+ * @param {string} userId - ID пользователя (опционально, по умолчанию текущий)
+ * @returns {Promise<Object>} Статус подписки
+ */
+export const checkSubscriptionStatus = async (userId = null) => {
+  try {
+    const url = userId ? `/payments/subscription/status/${userId}` : '/payments/subscription/status';
+    const response = await api.get(url);
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка проверки статуса подписки:', error);
+    throw new Error(handleApiError(error, 'Не удалось проверить статус подписки'));
+  }
+};
+
+/**
+ * Получает доступные планы подписки
+ * @returns {Array} Планы подписки
+ */
+export const getSubscriptionPlans = () => {
+  return [
+    {
+      id: 'month',
+      name: 'Месячная подписка',
+      period: 'month',
+      price: 1500,
+      duration: '30 дней',
+      description: 'Доступ ко всем функциям на 1 месяц'
+    },
+    {
+      id: 'year',
+      name: 'Годовая подписка',
+      period: 'year',
+      price: 15000,
+      duration: '365 дней',
+      description: 'Доступ ко всем функциям на 1 год (скидка 17%)',
+      savings: 3000
+    }
+  ];
+};
+
+/**
+ * Алиас для submitPaymentRequest (для совместимости)
+ */
+export const submitPayment = submitPaymentRequest;

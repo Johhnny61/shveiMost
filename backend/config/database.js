@@ -1,0 +1,374 @@
+/**
+ * Конфигурация и подключение к базе данных PostgreSQL
+ * Файловая структура:
+ * - Подключение к PostgreSQL через pg
+ * - Создание таблиц при первом запуске
+ * - Миграции схемы базы данных
+ * - Утилиты для работы с БД
+ */
+
+import pg from 'pg';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+const { Pool } = pg;
+
+// Настройка подключения к PostgreSQL
+const pool = new Pool({
+  connectionString: process.env.DATABASE_PUBLIC_URL,
+  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+  max: 20, // максимум 20 соединений в пуле
+  idleTimeoutMillis: 30000, // закрывать неактивные соединения через 30 секунд
+  connectionTimeoutMillis: 2000, // таймаут подключения 2 секунды
+});
+
+/**
+ * SQL схема базы данных для платформы ШвейМост
+ * Структура данных для PostgreSQL
+ */
+const createTablesSQL = `
+-- Включаем расширение для UUID
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- Таблица пользователей (аналог коллекции users)
+CREATE TABLE IF NOT EXISTS users (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    firebase_uid VARCHAR(255) UNIQUE, -- legacy field
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    phone VARCHAR(20),
+    role VARCHAR(50) NOT NULL CHECK (role IN ('admin', 'manufacturer', 'customer', 'tester_manufacturer', 'tester_customer')),
+    company VARCHAR(255),
+    verified BOOLEAN DEFAULT FALSE,
+    verified_at TIMESTAMP,
+    verified_by UUID REFERENCES users(id),
+    has_active_subscription BOOLEAN DEFAULT FALSE,
+    subscription_end_date TIMESTAMP,
+    verification_status VARCHAR(50) DEFAULT 'pending' CHECK (verification_status IN ('pending', 'approved', 'rejected')),
+    last_login_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_by UUID REFERENCES users(id)
+);
+
+-- Таблица заказов (аналог коллекции orders)
+CREATE TABLE IF NOT EXISTS orders (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    customer_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    customer_name VARCHAR(255) NOT NULL,
+    title VARCHAR(255) NOT NULL,
+    category VARCHAR(100) NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    fabric VARCHAR(255),
+    description TEXT NOT NULL,
+    budget INTEGER, -- в сомах
+    deadline VARCHAR(255),
+    image_urls TEXT[], -- массив URL изображений
+    region VARCHAR(100),
+    priority VARCHAR(20) DEFAULT 'normal' CHECK (priority IN ('low', 'normal', 'high')),
+    tags TEXT[],
+    
+    -- Статусы и управление
+    status VARCHAR(50) DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'completed', 'cancelled')),
+    production_status VARCHAR(50), -- детальный статус производства
+    
+    -- Выбранный исполнитель
+    selected_manufacturer_id UUID REFERENCES users(id),
+    selected_manufacturer_name VARCHAR(255),
+    selected_response JSONB, -- выбранный отклик в формате JSON
+    
+    -- Временные метки
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    work_started_at TIMESTAMP,
+    completed_at TIMESTAMP,
+    cancelled_at TIMESTAMP,
+    confirmed_at TIMESTAMP,
+    confirmed_by_customer BOOLEAN DEFAULT FALSE,
+    production_status_updated_at TIMESTAMP,
+    last_updated_by UUID REFERENCES users(id),
+    
+    -- Чат и уведомления
+    last_message JSONB, -- последнее сообщение в чате
+    last_message_at TIMESTAMP,
+    unread_count INTEGER DEFAULT 0
+);
+
+-- Таблица откликов на заказы (отдельная таблица для нормализации)
+CREATE TABLE IF NOT EXISTS order_responses (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    manufacturer_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    manufacturer_name VARCHAR(255) NOT NULL,
+    company VARCHAR(255),
+    proposed_price INTEGER NOT NULL, -- в сомах
+    proposed_deadline VARCHAR(255) NOT NULL,
+    message TEXT,
+    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+    submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    
+    UNIQUE(order_id, manufacturer_id) -- один отклик от производителя на заказ
+);
+
+-- Таблица сообщений чата (аналог коллекции messages)
+CREATE TABLE IF NOT EXISTS messages (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    order_id VARCHAR(255) NOT NULL, -- может быть UUID заказа или 'direct_admin_userId'
+    sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sender_name VARCHAR(255) NOT NULL,
+    sender_role VARCHAR(50) NOT NULL,
+    message TEXT,
+    message_type VARCHAR(20) DEFAULT 'text' CHECK (message_type IN ('text', 'image', 'file')),
+    
+    -- Данные файлов
+    file_url TEXT,
+    file_name VARCHAR(255),
+    file_size INTEGER,
+    file_type VARCHAR(100),
+    image_url TEXT,
+    image_file_name VARCHAR(255),
+    image_size INTEGER,
+    
+    -- Статусы сообщения
+    is_read BOOLEAN DEFAULT FALSE,
+    is_edited BOOLEAN DEFAULT FALSE,
+    is_deleted BOOLEAN DEFAULT FALSE,
+    reply_to UUID REFERENCES messages(id),
+    
+    -- Временные метки
+    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    edited_at TIMESTAMP,
+    edited_by UUID REFERENCES users(id),
+    deleted_at TIMESTAMP,
+    deleted_by UUID REFERENCES users(id)
+);
+
+-- Таблица заявок на верификацию (аналог коллекции verification_requests)
+CREATE TABLE IF NOT EXISTS verification_requests (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    manufacturer_name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    phone VARCHAR(20) NOT NULL,
+    company VARCHAR(255),
+    address TEXT,
+    description TEXT,
+    
+    -- Документы (JSON с URL и именами файлов)
+    documents JSONB,
+    
+    -- Статус обработки
+    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    processed_at TIMESTAMP,
+    processed_by UUID REFERENCES users(id),
+    rejection_reason TEXT,
+    notes TEXT
+);
+
+-- Таблица заявок на оплату подписок (аналог коллекции payment_requests)
+CREATE TABLE IF NOT EXISTS payment_requests (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount INTEGER NOT NULL, -- сумма в сомах
+    period VARCHAR(50) NOT NULL, -- месяц/год
+    receipt_url TEXT NOT NULL, -- URL чека об оплате
+    receipt_file_name VARCHAR(255),
+    
+    -- Статус обработки
+    status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    processed_at TIMESTAMP,
+    processed_by UUID REFERENCES users(id),
+    rejection_reason TEXT,
+    notes TEXT
+);
+
+-- Таблица уведомлений (аналог коллекции notifications)
+CREATE TABLE IF NOT EXISTS notifications (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title VARCHAR(255) NOT NULL,
+    message TEXT NOT NULL,
+    type VARCHAR(50) NOT NULL, -- order, payment, verification, system
+    related_id UUID, -- ID связанного объекта (заказа, платежа и т.д.)
+    is_read BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    read_at TIMESTAMP
+);
+
+-- Таблица публичной статистики (аналог коллекции public_stats)
+CREATE TABLE IF NOT EXISTS public_stats (
+    id VARCHAR(50) PRIMARY KEY,
+    data JSONB NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Создание индексов для производительности
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+CREATE INDEX IF NOT EXISTS idx_users_verified ON users(verified);
+
+CREATE INDEX IF NOT EXISTS idx_orders_customer_id ON orders(customer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+CREATE INDEX IF NOT EXISTS idx_orders_category ON orders(category);
+CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders(created_at);
+CREATE INDEX IF NOT EXISTS idx_orders_manufacturer_id ON orders(selected_manufacturer_id);
+
+CREATE INDEX IF NOT EXISTS idx_order_responses_order_id ON order_responses(order_id);
+CREATE INDEX IF NOT EXISTS idx_order_responses_manufacturer_id ON order_responses(manufacturer_id);
+
+CREATE INDEX IF NOT EXISTS idx_messages_order_id ON messages(order_id);
+CREATE INDEX IF NOT EXISTS idx_messages_sender_id ON messages(sender_id);
+CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON messages(timestamp);
+
+CREATE INDEX IF NOT EXISTS idx_verification_requests_user_id ON verification_requests(user_id);
+CREATE INDEX IF NOT EXISTS idx_verification_requests_status ON verification_requests(status);
+
+CREATE INDEX IF NOT EXISTS idx_payment_requests_user_id ON payment_requests(user_id);
+CREATE INDEX IF NOT EXISTS idx_payment_requests_status ON payment_requests(status);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_is_read ON notifications(is_read);
+
+-- Создание функции для автоматического обновления updated_at
+CREATE OR REPLACE FUNCTION update_updated_at_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
+
+-- Создание триггеров для автоматического обновления updated_at
+DROP TRIGGER IF EXISTS update_users_updated_at ON users;
+CREATE TRIGGER update_users_updated_at BEFORE UPDATE ON users 
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_orders_updated_at ON orders;
+CREATE TRIGGER update_orders_updated_at BEFORE UPDATE ON orders 
+    FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+`;
+
+/**
+ * Инициализация базы данных
+ * Создает таблицы если их нет
+ */
+export const initDatabase = async () => {
+  try {
+    console.log('📊 Создание таблиц базы данных...');
+    
+    await pool.query(createTablesSQL);
+    
+    console.log('✅ Таблицы созданы успешно');
+    
+    // Создаем админа по умолчанию если его нет
+    await createDefaultAdmin();
+    
+  } catch (error) {
+    console.error('❌ Ошибка инициализации базы данных:', error);
+    throw error;
+  }
+};
+
+/**
+ * Создание администратора по умолчанию
+ */
+const createDefaultAdmin = async () => {
+  try {
+    const adminEmail = 'admin@shveimost.kg';
+    
+    // Проверяем существует ли админ
+    const existingAdmin = await pool.query(
+      'SELECT id FROM users WHERE email = $1',
+      [adminEmail]
+    );
+    
+    if (existingAdmin.rows.length === 0) {
+      // Импортируем bcrypt динамически для хеширования пароля
+      const bcrypt = await import('bcrypt');
+      const hashedPassword = await bcrypt.hash('admin123456', 10);
+      
+      await pool.query(`
+        INSERT INTO users (email, password_hash, name, role, verified, has_active_subscription)
+        VALUES ($1, $2, $3, $4, $5, $6)
+      `, [adminEmail, hashedPassword, 'Системный администратор', 'admin', true, true]);
+      
+      console.log('👑 Создан администратор по умолчанию:');
+      console.log(`   Email: ${adminEmail}`);
+      console.log('   Пароль: admin123456');
+      console.log('   ⚠️  ОБЯЗАТЕЛЬНО смените пароль после первого входа!');
+    }
+  } catch (error) {
+    console.error('❌ Ошибка создания администратора:', error);
+  }
+};
+
+/**
+ * Получение подключения к базе данных
+ */
+export const getPool = () => pool;
+
+/**
+ * Выполнение SQL запроса
+ * @param {string} text - SQL запрос
+ * @param {Array} params - Параметры запроса
+ * @returns {Promise} Результат запроса
+ */
+export const query = async (text, params = []) => {
+  const start = Date.now();
+  try {
+    const res = await pool.query(text, params);
+    const duration = Date.now() - start;
+    console.log('🔍 Executed query', { text: text.substring(0, 100), duration, rows: res.rowCount });
+    return res;
+  } catch (error) {
+    console.error('❌ Query error:', error);
+    throw error;
+  }
+};
+
+/**
+ * Транзакция базы данных
+ * @param {Function} callback - Функция с операциями БД
+ * @returns {Promise} Результат транзакции
+ */
+export const transaction = async (callback) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await callback(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+/**
+ * Закрытие подключения к базе данных
+ */
+export const closeDatabase = async () => {
+  await pool.end();
+  console.log('📊 База данных отключена');
+};
+
+// Обработка закрытия приложения
+process.on('SIGINT', async () => {
+  console.log('📊 Закрытие подключения к базе данных...');
+  await closeDatabase();
+  process.exit(0);
+});
+
+process.on('SIGTERM', async () => {
+  console.log('📊 Закрытие подключения к базе данных...');
+  await closeDatabase();
+  process.exit(0);
+});
+
+export default pool;

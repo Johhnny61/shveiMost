@@ -124,12 +124,21 @@ const CreateOrderForm = ({ onSuccess, onCancel }) => {
 
     try {
       const orderData = {
-        ...formData,
-        customerName: currentUser.name,
-        tags: formData.category ? [formData.category] : []
+        title: formData.title,
+        category: formData.category,
+        quantity: parseInt(formData.quantity) || 1,
+        description: formData.description,
+        budget: formData.budget ? parseInt(formData.budget) : null,
+        deadline: formData.deadline,
+        customer_name: currentUser.name,
+        // Дополнительные поля
+        size: formData.size,
+        color: formData.color,
+        material: formData.material,
+        additionalNotes: formData.additionalNotes
       };
 
-      const orderId = await createOrder(currentUser.uid, orderData, images);
+      const orderId = await createOrder(orderData, images);
       
       if (onSuccess) {
         onSuccess('Заказ успешно создан! Производители смогут увидеть его в ленте заказов.', orderId);

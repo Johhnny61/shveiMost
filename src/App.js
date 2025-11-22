@@ -8,7 +8,6 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import LoadingSpinner from './components/LoadingSpinner';
-import InitSetup from './components/InitSetup';
 import MessengerPage from './components/MessengerPage';
 import OrderPage from './components/OrderPage';
 
@@ -24,7 +23,6 @@ function App() {
         <Router>
           <div className="min-h-screen bg-gray-50">
             <AppRoutes />
-            <InitSetup />
           </div>
         </Router>
       </DialogProvider>

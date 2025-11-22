@@ -75,7 +75,7 @@ const SubscriptionPayment = ({ onClose, onSuccess }) => {
         notes: notes.trim()
       };
 
-      await submitPayment(currentUser.uid, paymentData, receiptFile);
+      await submitPayment(currentUser.id, paymentData, receiptFile);
       
       if (onSuccess) {
         onSuccess();

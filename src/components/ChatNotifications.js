@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { collection, query, where, onSnapshot, orderBy } from 'firebase/firestore';
-import { db } from '../firebase';
+import { getUnreadCount } from '../services/chatService';
 import { useAuth } from '../contexts/AuthContext';
 
 /**
@@ -14,38 +13,25 @@ const ChatNotifications = ({ className = '' }) => {
   const [recentMessages, setRecentMessages] = useState([]);
 
   useEffect(() => {
-    if (!currentUser?.uid) return;
+    if (!currentUser?.id) return;
 
-    // Упрощенный запрос без orderBy для избежания составных индексов
-    // Фильтрация и сортировка на клиенте
-    const q = query(
-      collection(db, 'messages'),
-      where('isRead', '==', false)
-    );
+    const fetchUnreadCount = async () => {
+      try {
+        const count = await getUnreadCount();
+        setUnreadCount(count);
+      } catch (error) {
+        console.error('❌ Ошибка получения непрочитанных сообщений:', error);
+        setUnreadCount(0);
+      }
+    };
 
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      const messages = [];
-      querySnapshot.forEach((doc) => {
-        const data = doc.data();
-        // Фильтруем на клиенте: только чужие сообщения
-        if (data.senderId !== currentUser.uid) {
-          messages.push({
-            id: doc.id,
-            ...data,
-            timestamp: data.timestamp?.toDate() || new Date(),
-            timestampMs: data.timestamp?.toDate()?.getTime() || 0
-          });
-        }
-      });
+    // Получаем количество при загрузке
+    fetchUnreadCount();
 
-      // Сортируем на клиенте по времени (новые первыми)
-      messages.sort((a, b) => b.timestampMs - a.timestampMs);
+    // Обновляем каждые 30 секунд
+    const interval = setInterval(fetchUnreadCount, 30000);
 
-      setRecentMessages(messages);
-      setUnreadCount(messages.length);
-    });
-
-    return () => unsubscribe();
+    return () => clearInterval(interval);
   }, [currentUser]);
 
   if (unreadCount === 0) return null;
@@ -86,7 +72,7 @@ export const ChatNotificationsList = ({ onMessageClick, onClose }) => {
       querySnapshot.forEach((doc) => {
         const data = doc.data();
         // Фильтруем на клиенте: только чужие сообщения
-        if (data.senderId !== currentUser.uid) {
+        if (data.senderId !== currentUser.id) {
           messages.push({
             id: doc.id,
             ...data,

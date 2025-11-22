@@ -1,13 +1,13 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { 
-  onAuthStateChanged, 
-  signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword,
-  signOut,
-  updateProfile
-} from 'firebase/auth';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { auth, db } from '../firebase';
+import api, { 
+  setAuthTokens, 
+  clearAuthTokens, 
+  setUser, 
+  getUser, 
+  isAuthenticated,
+  initSocket,
+  disconnectSocket
+} from '../config/api';
 
 // Создаем контекст для управления аутентификацией пользователей
 const AuthContext = createContext();
@@ -41,36 +41,41 @@ export const AuthProvider = ({ children }) => {
 
   /**
    * Функция регистрации нового пользователя
-   * Создает аккаунт в Firebase Auth и сохраняет дополнительные данные в Firestore
+   * Отправляет запрос на backend API для создания аккаунта
    * @param {string} email - Email пользователя
    * @param {string} password - Пароль пользователя  
    * @param {Object} userData - Дополнительные данные пользователя (имя, телефон, роль, компания)
-   * @returns {Object} Объект пользователя Firebase
+   * @returns {Object} Данные пользователя
    */
   const signup = async (email, password, userData) => {
-    const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-    const user = userCredential.user;
+    try {
+      const response = await api.post('/auth/register', {
+        email,
+        password,
+        name: userData.name,
+        phone: userData.phone,
+        role: userData.role,
+        company: userData.company || ''
+      });
 
-    // Обновляем профиль пользователя
-    await updateProfile(user, {
-      displayName: userData.name
-    });
+      // API возвращает данные в формате { success: true, data: { user: {...}, tokens: {...} }, message: "..." }
+      const responseData = response.data.data || response.data;
+      const { user, tokens } = responseData;
 
-    // Сохраняем дополнительные данные в Firestore
-    await setDoc(doc(db, 'users', user.uid), {
-      name: userData.name,
-      email: userData.email,
-      phone: userData.phone,
-      role: userData.role, // 'manufacturer', 'customer', 'admin', 'tester_manufacturer', 'tester_customer'
-      company: userData.company || '',
-      createdAt: new Date().toISOString(),
-      isVerified: userData.role === 'customer' ? true : false, // Заказчики сразу верифицированы
-      hasActiveSubscription: userData.role === 'customer' ? true : false, // Заказчики имеют бесплатный доступ
-      subscriptionEndDate: null,
-      verificationStatus: userData.role === 'manufacturer' ? 'pending' : 'approved'
-    });
+      // Сохраняем токены и данные пользователя
+      setAuthTokens(tokens.accessToken, tokens.refreshToken);
+      setUser(user);
+      setCurrentUser(user);
+      setUserRole(user.role);
 
-    return user;
+      // Инициализируем WebSocket соединение
+      initSocket();
+
+      return user;
+    } catch (error) {
+      console.error('Ошибка регистрации:', error);
+      throw new Error(error.message || 'Ошибка регистрации');
+    }
   };
 
   /**
@@ -79,64 +84,161 @@ export const AuthProvider = ({ children }) => {
    * @param {string} password - Пароль пользователя
    * @returns {Promise} Promise с результатом входа
    */
-  const login = (email, password) => {
-    return signInWithEmailAndPassword(auth, email, password);
+  const login = async (email, password) => {
+    try {
+      const response = await api.post('/auth/login', {
+        email,
+        password
+      });
+
+      // API возвращает данные в формате { success: true, data: { user: {...}, tokens: {...} }, message: "..." }
+      const responseData = response.data.data || response.data;
+      const { user, tokens } = responseData;
+
+      // Сохраняем токены и данные пользователя
+      setAuthTokens(tokens.accessToken, tokens.refreshToken);
+      setUser(user);
+      setCurrentUser(user);
+      setUserRole(user.role);
+
+      // Инициализируем WebSocket соединение
+      initSocket();
+
+      return user;
+    } catch (error) {
+      console.error('Ошибка входа:', error);
+      throw new Error(error.message || 'Ошибка входа в систему');
+    }
   };
 
   /**
    * Функция выхода пользователя из системы
-   * Очищает данные аутентификации
+   * Очищает данные аутентификации и отключает WebSocket
    * @returns {Promise} Promise с результатом выхода
    */
-  const logout = () => {
-    return signOut(auth);
+  const logout = async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch (error) {
+      console.error('Ошибка выхода:', error);
+    } finally {
+      // Очищаем локальные данные независимо от результата запроса
+      clearAuthTokens();
+      disconnectSocket();
+      setCurrentUser(null);
+      setUserRole(null);
+    }
   };
 
   /**
-   * Получение дополнительных данных пользователя из Firestore
-   * Firebase Auth хранит только базовую информацию, остальное в Firestore
-   * @param {string} uid - Уникальный идентификатор пользователя
-   * @returns {Object|null} Данные пользователя или null если не найдены
+   * Обновление профиля пользователя
+   * @param {Object} profileData - Новые данные профиля
+   * @returns {Promise} Promise с обновленными данными
    */
-  const getUserData = async (uid) => {
-    const userDoc = await getDoc(doc(db, 'users', uid));
-    if (userDoc.exists()) {
-      return userDoc.data();
+  const updateProfile = async (profileData) => {
+    try {
+      const response = await api.put('/auth/profile', profileData);
+      // API возвращает данные в формате { success: true, data: {...}, message: "..." }
+      const updatedUser = response.data.data || response.data;
+
+      setUser(updatedUser);
+      setCurrentUser(updatedUser);
+
+      return updatedUser;
+    } catch (error) {
+      console.error('Ошибка обновления профиля:', error);
+      throw new Error(error.message || 'Ошибка обновления профиля');
     }
-    return null;
   };
 
-  // Эффект для отслеживания изменений состояния аутентификации
-  useEffect(() => {
-    /**
-     * Подписка на изменения состояния аутентификации
-     * Автоматически обновляет данные пользователя при входе/выходе
-     */
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        // Если пользователь вошел в систему, получаем его данные из Firestore
-        const userData = await getUserData(user.uid);
-        setCurrentUser({ ...user, ...userData });
-        setUserRole(userData?.role || null);
-      } else {
-        // Если пользователь вышел, очищаем состояние
-        setCurrentUser(null);
-        setUserRole(null);
-      }
-      setLoading(false);
-    });
+  /**
+   * Изменение пароля
+   * @param {string} currentPassword - Текущий пароль
+   * @param {string} newPassword - Новый пароль
+   * @returns {Promise} Promise с результатом изменения
+   */
+  const changePassword = async (currentPassword, newPassword, confirmPassword) => {
+    try {
+      await api.post('/auth/change-password', {
+        currentPassword,
+        newPassword,
+        confirmPassword
+      });
+    } catch (error) {
+      console.error('Ошибка изменения пароля:', error);
+      throw new Error(error.message || 'Ошибка изменения пароля');
+    }
+  };
 
-    // Отписываемся при размонтировании компонента
-    return unsubscribe;
+  /**
+   * Получение актуальных данных пользователя с сервера
+   * @returns {Promise} Promise с данными пользователя
+   */
+  const refreshUserData = async () => {
+    try {
+      const response = await api.get('/auth/profile');
+      // API возвращает данные в формате { success: true, data: {...}, message: "..." }
+      const userData = response.data.data || response.data;
+
+      setUser(userData);
+      setCurrentUser(userData);
+      setUserRole(userData.role);
+
+      return userData;
+    } catch (error) {
+      console.error('Ошибка обновления данных пользователя:', error);
+      // Если токен недействителен, выходим из системы
+      if (error.status === 401) {
+        await logout();
+      }
+      throw error;
+    }
+  };
+
+  // Эффект для проверки состояния аутентификации при загрузке
+  useEffect(() => {
+    const checkAuthStatus = async () => {
+      try {
+        if (isAuthenticated()) {
+          // Если есть токен, получаем данные пользователя
+          const userData = getUser();
+          if (userData) {
+            setCurrentUser(userData);
+            setUserRole(userData.role);
+
+            // Инициализируем WebSocket
+            initSocket();
+
+            // Обновляем данные пользователя с сервера
+            try {
+              await refreshUserData();
+            } catch (error) {
+              console.error('Не удалось обновить данные пользователя:', error);
+            }
+          }
+        }
+      } catch (error) {
+        console.error('Ошибка проверки аутентификации:', error);
+        clearAuthTokens();
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    checkAuthStatus();
   }, []);
 
   const value = {
     currentUser,
     userRole,
+    loading,
     signup,
     login,
     logout,
-    getUserData
+    updateProfile,
+    changePassword,
+    refreshUserData,
+    isAuthenticated: () => !!currentUser
   };
 
   return (

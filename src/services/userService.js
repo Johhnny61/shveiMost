@@ -1,22 +1,8 @@
-import { 
-  collection, 
-  doc, 
-  addDoc,
-  getDocs, 
-  getDoc,
-  updateDoc, 
-  query, 
-  where, 
-  orderBy,
-  serverTimestamp 
-} from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage } from '../firebase';
-
 /**
- * Сервис для управления пользователями и верификацией
- * Обрабатывает CRUD операции с пользователями, верификацию производителей
+ * Сервис для управления пользователями и верификацией через API
  */
+
+import api, { handleApiError } from '../config/api';
 
 /**
  * Получает пользователя по ID
@@ -25,85 +11,36 @@ import { db, storage } from '../firebase';
  */
 export const getUserById = async (userId) => {
   try {
-    const userRef = doc(db, 'users', userId);
-    const userDoc = await getDoc(userRef);
-    
-    if (!userDoc.exists()) {
-      return null;
-    }
-    
-    const data = userDoc.data();
-    return {
-      id: userDoc.id,
-      ...data,
-      createdAt: data.createdAt?.toDate?.() || data.createdAt,
-      lastLoginAt: data.lastLoginAt?.toDate?.() || data.lastLoginAt
-    };
-    
+    const response = await api.get(`/users/${userId}`);
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка получения пользователя:', error);
-    throw new Error('Не удалось загрузить данные пользователя');
+    throw new Error(handleApiError(error, 'Не удалось загрузить данные пользователя'));
   }
 };
 
 /**
  * Получает всех пользователей для админ-панели
- * @param {string} role - Фильтр по роли ('all', 'customer', 'manufacturer', 'admin')
- * @returns {Promise<Array>} Список пользователей
+ * @param {string} role - Фильтр по роли
+ * @param {Object} options - Опции пагинации
+ * @returns {Promise<Object>} Список пользователей с пагинацией
  */
-export const getAllUsers = async (role = 'all') => {
+export const getAllUsers = async (role = 'all', options = {}) => {
   try {
-    let q;
-    if (role === 'all') {
-      // Получаем всех пользователей без сортировки
-      q = collection(db, 'users');
-    } else {
-      // Простой запрос только с фильтрацией по роли (избегаем составного индекса)
-      q = query(
-        collection(db, 'users'),
-        where('role', '==', role)
-      );
-    }
-
-    const querySnapshot = await getDocs(q);
-    const users = [];
+    const params = new URLSearchParams();
     
-    querySnapshot.forEach((doc) => {
-      const data = doc.data();
-      users.push({
-        id: doc.id,
-        ...data,
-        createdAt: data.createdAt && typeof data.createdAt.toDate === 'function' 
-          ? data.createdAt.toDate()
-          : data.createdAt || null,
-        lastLoginAt: data.lastLoginAt && typeof data.lastLoginAt.toDate === 'function'
-          ? data.lastLoginAt.toDate() 
-          : data.lastLoginAt || null
-      });
-    });
+    if (role !== 'all') params.append('role', role);
+    if (options.verified !== undefined) params.append('verified', options.verified.toString());
+    if (options.limit) params.append('limit', options.limit.toString());
+    if (options.offset) params.append('offset', options.offset.toString());
 
-    // Сортируем на клиенте
-    users.sort((a, b) => {
-      if (!a.createdAt) return 1;
-      if (!b.createdAt) return -1;
-      return b.createdAt - a.createdAt;
-    });
-
-    // Форматируем даты после сортировки
-    users.forEach(user => {
-      user.createdAt = user.createdAt 
-        ? user.createdAt.toLocaleDateString('ru-RU')
-        : 'Не указано';
-      user.lastLoginAt = user.lastLoginAt
-        ? user.lastLoginAt.toLocaleDateString('ru-RU')
-        : 'Никогда';
-    });
-
-    return users;
-
+    const response = await api.get(`/users?${params.toString()}`);
+    // API возвращает данные в формате { success: true, data: { users: [...], pagination: {...} }, message: "..." }
+    const responseData = response.data.data || response.data;
+    return responseData.users || []; // Возвращаем только массив пользователей
   } catch (error) {
     console.error('❌ Ошибка получения пользователей:', error);
-    throw new Error('Не удалось загрузить пользователей');
+    throw new Error(handleApiError(error, 'Не удалось загрузить пользователей'));
   }
 };
 
@@ -113,247 +50,169 @@ export const getAllUsers = async (role = 'all') => {
  */
 export const getVerifiedManufacturers = async () => {
   try {
-    // Простой запрос только по роли
-    const q = query(
-      collection(db, 'users'),
-      where('role', '==', 'manufacturer')
-    );
-    
-    const querySnapshot = await getDocs(q);
-    const manufacturers = [];
-    
-    querySnapshot.forEach((doc) => {
-      const data = doc.data();
-      // Фильтруем верифицированных на клиенте
-      if (data.verified || data.isVerified) {
-        manufacturers.push({
-          id: doc.id,
-          ...data,
-          createdAt: data.createdAt?.toDate?.() || data.createdAt,
-          lastLoginAt: data.lastLoginAt?.toDate?.() || data.lastLoginAt
-        });
-      }
-    });
-
-    return manufacturers;
+    const response = await api.get('/users/manufacturers/verified');
+    return response.data.manufacturers;
   } catch (error) {
     console.error('❌ Ошибка получения производителей:', error);
-    throw new Error('Не удалось загрузить производителей');
+    throw new Error(handleApiError(error, 'Не удалось загрузить производителей'));
   }
 };
 
 /**
  * Получает заявки на верификацию производителей
- * @param {string} status - Фильтр по статусу ('pending', 'approved', 'rejected', 'all')
- * @returns {Promise<Array>} Список заявок на верификацию
+ * @param {string} status - Фильтр по статусу
+ * @param {Object} options - Опции пагинации
+ * @returns {Promise<Object>} Список заявок на верификацию
  */
-export const getVerificationRequests = async (status = 'pending') => {
+export const getVerificationRequests = async (status = 'pending', options = {}) => {
   try {
-    let querySnapshot;
+    const params = new URLSearchParams();
     
-    if (status === 'all' || !status) {
-      // Получаем все заявки без сортировки (избегаем индекса)
-      querySnapshot = await getDocs(collection(db, 'verification_requests'));
-    } else {
-      // Простой запрос только с фильтрацией по статусу
-      const q = query(
-        collection(db, 'verification_requests'),
-        where('status', '==', status)
-      );
-      querySnapshot = await getDocs(q);
-    }
-    const requests = [];
-    
-    querySnapshot.forEach((doc) => {
-      const data = doc.data();
-      requests.push({
-        id: doc.id,
-        ...data,
-        submittedAt: data.submittedAt && typeof data.submittedAt.toDate === 'function'
-          ? data.submittedAt.toDate().toLocaleDateString('ru-RU')
-          : data.submittedAt || 'Не указано',
-        processedAt: data.processedAt && typeof data.processedAt.toDate === 'function'
-          ? data.processedAt.toDate().toLocaleDateString('ru-RU')
-          : data.processedAt || null
-      });
-    });
+    if (status !== 'all') params.append('status', status);
+    if (options.limit) params.append('limit', options.limit.toString());
+    if (options.offset) params.append('offset', options.offset.toString());
 
-    return requests;
-
+    const response = await api.get(`/verifications/requests?${params.toString()}`);
+    // API возвращает данные в формате { success: true, data: { requests: [...], pagination: {...} }, message: "..." }
+    const responseData = response.data.data || response.data;
+    return responseData.requests || [];
   } catch (error) {
     console.error('❌ Ошибка получения заявок на верификацию:', error);
-    throw new Error('Не удалось загрузить заявки на верификацию');
+    throw new Error(handleApiError(error, 'Не удалось загрузить заявки на верификацию'));
+  }
+};
+
+/**
+ * Получает свою заявку на верификацию
+ * @returns {Promise<Object>} Заявка на верификацию
+ */
+export const getMyVerificationRequest = async () => {
+  try {
+    const response = await api.get('/verifications/my-request');
+    return response.data;
+  } catch (error) {
+    if (error.status === 404) {
+      return null; // Заявка не найдена
+    }
+    console.error('❌ Ошибка получения заявки на верификацию:', error);
+    throw new Error(handleApiError(error, 'Не удалось загрузить заявку на верификацию'));
   }
 };
 
 /**
  * Одобряет верификацию производителя
  * @param {string} requestId - ID заявки на верификацию
- * @param {string} userId - ID пользователя
- * @param {string} adminId - ID администратора
- * @returns {Promise<void>}
+ * @param {string} notes - Заметки админа
+ * @returns {Promise<Object>} Результат одобрения
  */
-export const approveVerification = async (requestId, userId, adminId) => {
+export const approveVerification = async (requestId, notes = '') => {
   try {
-    // Обновляем заявку на верификацию
-    await updateDoc(doc(db, 'verification_requests', requestId), {
-      status: 'approved',
-      processedAt: serverTimestamp(),
-      processedBy: adminId,
-      notes: 'Верификация одобрена администратором'
+    const response = await api.put(`/verifications/requests/${requestId}/approve`, {
+      notes
     });
-
-    // Обновляем статус пользователя
-    await updateDoc(doc(db, 'users', userId), {
-      verified: true,
-      verifiedAt: serverTimestamp(),
-      verifiedBy: adminId,
-      updatedAt: serverTimestamp()
-    });
-
+    
     console.log('✅ Верификация одобрена');
-
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка одобрения верификации:', error);
-    throw new Error('Не удалось одобрить верификацию');
+    throw new Error(handleApiError(error, 'Не удалось одобрить верификацию'));
   }
 };
 
 /**
  * Отклоняет верификацию производителя
  * @param {string} requestId - ID заявки на верификацию
- * @param {string} reason - Причина отклонения
- * @param {string} adminId - ID администратора
- * @returns {Promise<void>}
+ * @param {string} rejectionReason - Причина отклонения
+ * @param {string} notes - Заметки админа
+ * @returns {Promise<Object>} Результат отклонения
  */
-export const rejectVerification = async (requestId, reason, adminId) => {
+export const rejectVerification = async (requestId, rejectionReason, notes = '') => {
   try {
-    await updateDoc(doc(db, 'verification_requests', requestId), {
-      status: 'rejected',
-      processedAt: serverTimestamp(),
-      processedBy: adminId,
-      rejectionReason: reason,
-      notes: `Отклонено: ${reason}`
+    const response = await api.put(`/verifications/requests/${requestId}/reject`, {
+      rejectionReason,
+      notes
     });
-
+    
     console.log('❌ Верификация отклонена');
-
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка отклонения верификации:', error);
-    throw new Error('Не удалось отклонить верификацию');
+    throw new Error(handleApiError(error, 'Не удалось отклонить верификацию'));
   }
 };
 
 /**
  * Отправляет заявку на верификацию производителя
- * @param {string} userId - ID пользователя
  * @param {Object} verificationData - Данные верификации
- * @param {Object} files - Файлы документов
- * @returns {Promise<string>} ID созданной заявки
+ * @returns {Promise<Object>} Созданная заявка
  */
-export const submitVerificationRequest = async (userId, verificationData, files) => {
+export const submitVerificationRequest = async (verificationData) => {
   try {
-    // Загружаем документы в Firebase Storage
-    const documents = {};
+    const response = await api.post('/verifications/request', verificationData);
     
-    if (files.inn) {
-      const innRef = ref(storage, `verification/${userId}/inn_${Date.now()}_${files.inn.name}`);
-      const innSnapshot = await uploadBytes(innRef, files.inn);
-      documents.innUrl = await getDownloadURL(innSnapshot.ref);
-      documents.innFileName = files.inn.name;
-    }
-
-    if (files.certificate) {
-      const certRef = ref(storage, `verification/${userId}/certificate_${Date.now()}_${files.certificate.name}`);
-      const certSnapshot = await uploadBytes(certRef, files.certificate);
-      documents.certificateUrl = await getDownloadURL(certSnapshot.ref);
-      documents.certificateFileName = files.certificate.name;
-    }
-
-    // Загружаем фотографии цеха
-    if (files.photos && files.photos.length > 0) {
-      documents.photoUrls = [];
-      documents.photoFileNames = [];
-      
-      for (let i = 0; i < files.photos.length; i++) {
-        const photo = files.photos[i];
-        const photoRef = ref(storage, `verification/${userId}/photo_${i}_${Date.now()}_${photo.name}`);
-        const photoSnapshot = await uploadBytes(photoRef, photo);
-        const photoUrl = await getDownloadURL(photoSnapshot.ref);
-        
-        documents.photoUrls.push(photoUrl);
-        documents.photoFileNames.push(photo.name);
-      }
-    }
-
-    // Загружаем примеры работ
-    if (files.portfolio && files.portfolio.length > 0) {
-      documents.portfolioUrls = [];
-      documents.portfolioFileNames = [];
-      
-      for (let i = 0; i < files.portfolio.length; i++) {
-        const sample = files.portfolio[i];
-        const sampleRef = ref(storage, `verification/${userId}/portfolio_${i}_${Date.now()}_${sample.name}`);
-        const sampleSnapshot = await uploadBytes(sampleRef, sample);
-        const sampleUrl = await getDownloadURL(sampleSnapshot.ref);
-        
-        documents.portfolioUrls.push(sampleUrl);
-        documents.portfolioFileNames.push(sample.name);
-      }
-    }
-
-    // Создаем заявку на верификацию
-    const verificationRequest = {
-      userId,
-      manufacturerName: verificationData.manufacturerName,
-      email: verificationData.email,
-      phone: verificationData.phone,
-      company: verificationData.company,
-      address: verificationData.address || '',
-      description: verificationData.description || '',
-      
-      // Документы
-      documents,
-      
-      // Статус
-      status: 'pending', // pending, approved, rejected
-      submittedAt: serverTimestamp(),
-      processedAt: null,
-      processedBy: null,
-      notes: ''
-    };
-
-    const docRef = await addDoc(collection(db, 'verification_requests'), verificationRequest);
+    // API возвращает данные в формате { success: true, data: {...}, message: "..." }
+    const responseData = response.data.data || response.data;
     
-    console.log('✅ Заявка на верификацию отправлена:', docRef.id);
-    return docRef.id;
-
+    console.log('✅ Заявка на верификацию отправлена');
+    return responseData;
   } catch (error) {
     console.error('❌ Ошибка отправки заявки на верификацию:', error);
-    throw new Error('Не удалось отправить заявку на верификацию');
+    throw new Error(handleApiError(error, 'Не удалось отправить заявку на верификацию'));
   }
 };
 
 /**
- * Обновляет роль пользователя
+ * Обновляет роль пользователя (только админ)
  * @param {string} userId - ID пользователя
  * @param {string} newRole - Новая роль
- * @param {string} adminId - ID администратора
- * @returns {Promise<void>}
+ * @returns {Promise<Object>} Обновленные данные пользователя
  */
-export const updateUserRole = async (userId, newRole, adminId) => {
+export const updateUserRole = async (userId, newRole) => {
   try {
-    await updateDoc(doc(db, 'users', userId), {
-      role: newRole,
-      updatedAt: serverTimestamp(),
-      updatedBy: adminId
+    const response = await api.put(`/users/${userId}/role`, {
+      role: newRole
     });
-
+    
     console.log(`✅ Роль пользователя изменена на ${newRole}`);
-
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка изменения роли:', error);
-    throw new Error('Не удалось изменить роль пользователя');
+    throw new Error(handleApiError(error, 'Не удалось изменить роль пользователя'));
+  }
+};
+
+/**
+ * Обновляет данные пользователя (только админ)
+ * @param {string} userId - ID пользователя
+ * @param {Object} userData - Новые данные пользователя
+ * @returns {Promise<Object>} Обновленные данные пользователя
+ */
+export const updateUser = async (userId, userData) => {
+  try {
+    const response = await api.put(`/users/${userId}`, userData);
+    
+    console.log('✅ Данные пользователя обновлены');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка обновления пользователя:', error);
+    throw new Error(handleApiError(error, 'Не удалось обновить данные пользователя'));
+  }
+};
+
+/**
+ * Удаляет пользователя (только админ)
+ * @param {string} userId - ID пользователя
+ * @returns {Promise<Object>} Результат удаления
+ */
+export const deleteUser = async (userId) => {
+  try {
+    const response = await api.delete(`/users/${userId}`);
+    
+    console.log('✅ Пользователь удален');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка удаления пользователя:', error);
+    throw new Error(handleApiError(error, 'Не удалось удалить пользователя'));
   }
 };
 
@@ -363,48 +222,119 @@ export const updateUserRole = async (userId, newRole, adminId) => {
  */
 export const getUsersStats = async () => {
   try {
-    const usersSnapshot = await getDocs(collection(db, 'users'));
-    const verificationSnapshot = await getDocs(collection(db, 'verification_requests'));
-    
-    let totalUsers = 0;
-    let manufacturers = 0;
-    let customers = 0;
-    let admins = 0;
-    let verified = 0;
-
-    usersSnapshot.forEach((doc) => {
-      const data = doc.data();
-      totalUsers++;
-      
-      if (data.role === 'manufacturer') {
-        manufacturers++;
-        if (data.verified) verified++;
-      } else if (data.role === 'customer') {
-        customers++;
-      } else if (data.role === 'admin') {
-        admins++;
-      }
-    });
-
-    let pendingVerifications = 0;
-    verificationSnapshot.forEach((doc) => {
-      const data = doc.data();
-      if (data.status === 'pending') {
-        pendingVerifications++;
-      }
-    });
-
-    return {
-      totalUsers,
-      manufacturers,
-      customers,
-      admins,
-      verified,
-      pendingVerifications
-    };
-
+    const response = await api.get('/users/stats');
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка получения статистики:', error);
-    throw new Error('Не удалось получить статистику');
+    throw new Error(handleApiError(error, 'Не удалось получить статистику'));
+  }
+};
+
+/**
+ * Получает заявки на оплату подписок
+ * @param {string} status - Фильтр по статусу
+ * @param {Object} options - Опции пагинации
+ * @returns {Promise<Object>} Список заявок на оплату
+ */
+export const getPaymentRequests = async (status = 'pending', options = {}) => {
+  try {
+    const params = new URLSearchParams();
+    
+    if (status !== 'all') params.append('status', status);
+    if (options.limit) params.append('limit', options.limit.toString());
+    if (options.offset) params.append('offset', options.offset.toString());
+
+    const response = await api.get(`/payments/requests?${params.toString()}`);
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка получения заявок на оплату:', error);
+    throw new Error(handleApiError(error, 'Не удалось загрузить заявки на оплату'));
+  }
+};
+
+/**
+ * Получает свои заявки на оплату
+ * @returns {Promise<Array>} Список заявок на оплату
+ */
+export const getMyPaymentRequests = async () => {
+  try {
+    const response = await api.get('/payments/my-requests');
+    return response.data.requests;
+  } catch (error) {
+    console.error('❌ Ошибка получения заявок на оплату:', error);
+    throw new Error(handleApiError(error, 'Не удалось загрузить заявки на оплату'));
+  }
+};
+
+/**
+ * Подает заявку на оплату подписки
+ * @param {Object} paymentData - Данные оплаты
+ * @returns {Promise<Object>} Созданная заявка
+ */
+export const submitPaymentRequest = async (paymentData) => {
+  try {
+    const response = await api.post('/payments/request', paymentData);
+    
+    console.log('✅ Заявка на оплату отправлена');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка отправки заявки на оплату:', error);
+    throw new Error(handleApiError(error, 'Не удалось отправить заявку на оплату'));
+  }
+};
+
+/**
+ * Одобряет заявку на оплату (только админ)
+ * @param {string} requestId - ID заявки на оплату
+ * @param {string} notes - Заметки админа
+ * @returns {Promise<Object>} Результат одобрения
+ */
+export const approvePayment = async (requestId, notes = '') => {
+  try {
+    const response = await api.put(`/payments/requests/${requestId}/approve`, {
+      notes
+    });
+    
+    console.log('✅ Оплата одобрена');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка одобрения оплаты:', error);
+    throw new Error(handleApiError(error, 'Не удалось одобрить оплату'));
+  }
+};
+
+/**
+ * Отклоняет заявку на оплату (только админ)
+ * @param {string} requestId - ID заявки на оплату
+ * @param {string} rejectionReason - Причина отклонения
+ * @param {string} notes - Заметки админа
+ * @returns {Promise<Object>} Результат отклонения
+ */
+export const rejectPayment = async (requestId, rejectionReason, notes = '') => {
+  try {
+    const response = await api.put(`/payments/requests/${requestId}/reject`, {
+      rejectionReason,
+      notes
+    });
+    
+    console.log('❌ Заявка на оплату отклонена');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка отклонения заявки на оплату:', error);
+    throw new Error(handleApiError(error, 'Не удалось отклонить заявку на оплату'));
+  }
+};
+
+/**
+ * Получает статус подписки
+ * @returns {Promise<Object>} Статус подписки
+ */
+export const getSubscriptionStatus = async () => {
+  try {
+    const response = await api.get('/payments/subscription/status');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка получения статуса подписки:', error);
+    throw new Error(handleApiError(error, 'Не удалось получить статус подписки'));
   }
 };

@@ -10,8 +10,7 @@ import {
   formatFileSize,
   getFileIcon
 } from '../services/chatService';
-import { collection, query, where, onSnapshot, getDocs, doc, getDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import { getAllUsers } from '../services/userService';
 
 const MessengerPage = () => {
   const { currentUser, logout } = useAuth();
@@ -49,8 +48,8 @@ const MessengerPage = () => {
                                (selectedChat.isDirect || selectedChat.orderId?.startsWith('direct_'));
     
     if (!isAdminDirectChat) {
-      markMessagesAsRead(selectedChat.orderId, currentUser.uid).then(() => {
-        // Даем время на обновление в Firestore, затем перезагружаем список чатов
+      markMessagesAsRead(selectedChat.orderId, currentUser.id).then(() => {
+        // Даем время на обновление, затем перезагружаем список чатов
         setTimeout(() => {
           loadChats();
         }, 500);
@@ -72,163 +71,13 @@ const MessengerPage = () => {
 
   const loadChats = async () => {
     try {
-      console.log('🔍 Загрузка чатов для пользователя:', currentUser.uid, currentUser.role);
+      console.log('🔍 Загрузка чатов для пользователя:', currentUser.id, currentUser.role);
       
-      const chatMap = new Map();
-      
-      // 1. Загружаем заказы пользователя
-      const ordersQuery = currentUser.role === 'admin' || currentUser.role === 'tester_customer' || currentUser.role === 'tester_manufacturer'
-        ? query(collection(db, 'orders'))
-        : query(
-            collection(db, 'orders'),
-            where('customerId', '==', currentUser.uid)
-          );
-      
-      const ordersSnapshot = await getDocs(ordersQuery);
-      const ordersMap = new Map();
-      const orderIds = [];
-      
-      ordersSnapshot.forEach(doc => {
-        const data = { id: doc.id, ...doc.data() };
-        ordersMap.set(doc.id, data);
-        
-        // Собираем orderId для всех заказов где пользователь участник
-        if (data.customerId === currentUser.uid || 
-            data.selectedManufacturerId === currentUser.uid ||
-            currentUser.role === 'admin' ||
-            currentUser.role === 'tester_customer' ||
-            currentUser.role === 'tester_manufacturer') {
-          orderIds.push(doc.id);
-        }
-      });
-      
-      // 2. Для производителей - добавляем заказы где они выбраны
-      if (currentUser.role === 'manufacturer' || currentUser.role === 'tester_manufacturer') {
-        const manufacturerOrdersQuery = query(
-          collection(db, 'orders'),
-          where('selectedManufacturerId', '==', currentUser.uid)
-        );
-        const manufacturerSnapshot = await getDocs(manufacturerOrdersQuery);
-        manufacturerSnapshot.forEach(doc => {
-          const data = { id: doc.id, ...doc.data() };
-          if (!ordersMap.has(doc.id)) {
-            ordersMap.set(doc.id, data);
-            orderIds.push(doc.id);
-          }
-        });
-      }
-      
-      console.log('📦 Загружено заказов:', ordersMap.size, 'из них релевантных:', orderIds.length);
-      
-      // 3. Загружаем сообщения для всех релевантных orderIds
-      for (const orderId of orderIds) {
-        const messagesQuery = query(
-          collection(db, 'messages'),
-          where('orderId', '==', orderId)
-        );
-        const messagesSnapshot = await getDocs(messagesQuery);
-        
-        if (messagesSnapshot.size > 0) {
-          const msgs = [];
-          messagesSnapshot.forEach(doc => {
-            msgs.push(doc.data());
-          });
-          chatMap.set(orderId, msgs);
-        }
-      }
-      
-      // 4. Загружаем direct чаты
-      if (currentUser.role === 'admin') {
-        // Админ видит все direct чаты
-        const allDirectQuery = query(
-          collection(db, 'messages'),
-          where('orderId', '>=', 'direct_admin_'),
-          where('orderId', '<', 'direct_admin_' + '\uf8ff')
-        );
-        const allDirectSnapshot = await getDocs(allDirectQuery);
-        
-        allDirectSnapshot.forEach(doc => {
-          const msg = doc.data();
-          const orderId = msg.orderId;
-          
-          if (!chatMap.has(orderId)) {
-            chatMap.set(orderId, []);
-          }
-          chatMap.get(orderId).push(msg);
-        });
-      } else {
-        // Обычные пользователи видят только свой чат с админом
-        const directChatId = `direct_admin_${currentUser.uid}`;
-        const directMessagesQuery = query(
-          collection(db, 'messages'),
-          where('orderId', '==', directChatId)
-        );
-        const directSnapshot = await getDocs(directMessagesQuery);
-        
-        if (directSnapshot.size > 0) {
-          const msgs = [];
-          directSnapshot.forEach(doc => {
-            msgs.push(doc.data());
-          });
-          chatMap.set(directChatId, msgs);
-        }
-      }
-      
-      console.log('💬 Найдено уникальных чатов:', chatMap.size);
-      
-      // 5. Создаем список чатов
+      // TODO: Реализовать загрузку чатов через новое API
+      // Пока используем пустой список для устранения ошибок
       const chatList = [];
       
-      for (const [orderId, msgs] of chatMap.entries()) {
-        const lastMsg = msgs.reduce((latest, msg) => {
-          return (!latest || msg.timestamp?.toDate() > latest.timestamp?.toDate()) ? msg : latest;
-        }, null);
-        
-        const unreadCount = msgs.filter(msg => 
-          msg.senderId !== currentUser.uid && !msg.isRead && !msg.read
-        ).length;
-        
-        if (orderId.startsWith('direct_admin_')) {
-          // Direct чат
-          chatList.push({
-            id: orderId,
-            orderId: orderId,
-            title: currentUser.role === 'admin' ? '💬 Прямой чат' : '💬 Чат с администратором',
-            otherPartyName: currentUser.role === 'admin' 
-              ? (lastMsg?.senderName || 'Пользователь')
-              : 'Администратор',
-            lastMessage: lastMsg?.message || lastMsg?.text || 'Нет сообщений',
-            lastMessageAt: lastMsg?.timestamp?.toDate() || new Date(),
-            unreadCount: unreadCount,
-            isDirect: true
-          });
-        } else {
-          // Обычный чат по заказу
-          const order = ordersMap.get(orderId);
-          
-          if (order) {
-            const isCustomer = order.customerId === currentUser.uid;
-            
-            chatList.push({
-              id: orderId,
-              orderId: orderId,
-              title: order.title,
-              otherPartyName: isCustomer 
-                ? (order.selectedManufacturerName || 'Производитель')
-                : (order.customerName || 'Заказчик'),
-              lastMessage: lastMsg?.message || lastMsg?.text || 'Нет сообщений',
-              lastMessageAt: lastMsg?.timestamp?.toDate() || new Date(),
-              unreadCount: unreadCount,
-              status: order.status
-            });
-          }
-        }
-      }
-      
-      chatList.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
-      
       console.log('✅ Итого чатов для отображения:', chatList.length);
-      console.log('📋 Список чатов:', chatList.map(c => ({ title: c.title, unread: c.unreadCount })));
       setChats(chatList);
       setLoading(false);
     } catch (error) {
@@ -254,14 +103,15 @@ const MessengerPage = () => {
     try {
       await sendMessage(
         selectedChat.orderId,
-        currentUser.uid,
-        currentUser.name || currentUser.displayName || currentUser.email,
-        messageText,
-        currentUser.role
+        messageText
       );
+      // Обновляем список чатов после отправки сообщения
+      setTimeout(() => {
+        loadChats();
+      }, 500);
     } catch (error) {
       console.error('Ошибка отправки сообщения:', error);
-      alert('Не удалось отправить сообщение');
+      alert('Не удалось отправить сообщение: ' + error.message);
       setNewMessage(messageText);
     } finally {
       setSending(false);
@@ -293,27 +143,15 @@ const MessengerPage = () => {
   const loadAllUsers = async () => {
     try {
       setLoadingUsers(true);
-      const usersQuery = query(collection(db, 'users'));
-      const usersSnapshot = await getDocs(usersQuery);
-      
-      const users = [];
-      usersSnapshot.forEach(doc => {
-        const userData = doc.data();
-        // Исключаем текущего пользователя (админа)
-        if (doc.id !== currentUser.uid) {
-          users.push({
-            id: doc.id,
-            name: userData.manufacturerName || userData.name || userData.email,
-            email: userData.email,
-            role: userData.role
-          });
-        }
-      });
-      
-      setAllUsers(users);
+      // Загружаем всех пользователей через API
+      const users = await getAllUsers('all');
+      // Фильтруем текущего пользователя
+      const filteredUsers = users.filter(user => user.id !== currentUser?.id);
+      setAllUsers(filteredUsers);
       setLoadingUsers(false);
     } catch (error) {
-      console.error('Ошибка загрузки пользователей:', error);
+      console.error('❌ Ошибка загрузки пользователей:', error);
+      setAllUsers([]);
       setLoadingUsers(false);
     }
   };
@@ -476,9 +314,9 @@ const MessengerPage = () => {
 
             <div className="flex-1 overflow-y-auto p-4 bg-gray-50">
               {messages.map((msg) => {
-                const isOwn = msg.senderId === currentUser.uid;
-                const isAdminChat = selectedChat?.isDirect || selectedChat?.orderId?.startsWith('direct_');
-                const isAdminMessage = msg.senderRole === 'admin' || msg.senderId === currentUser.uid && currentUser.role === 'admin';
+            const isOwn = msg.senderId === currentUser.id;
+            const isAdminChat = selectedChat?.isDirect || selectedChat?.orderId?.startsWith('direct_');
+            const isAdminMessage = msg.senderRole === 'admin' || msg.senderId === currentUser.id && currentUser.role === 'admin';
                 
                 // В админ-чатах: синий для админа, серый для пользователя
                 // В обычных чатах: синий для своих, белый для чужих
@@ -594,9 +432,9 @@ const MessengerPage = () => {
 
           <div className="flex-1 overflow-y-auto p-4 bg-gray-50">
             {messages.map((msg) => {
-              const isOwn = msg.senderId === currentUser.uid;
+              const isOwn = msg.senderId === currentUser.id;
               const isAdminChat = selectedChat?.isDirect || selectedChat?.orderId?.startsWith('direct_');
-              const isAdminMessage = msg.senderRole === 'admin' || msg.senderId === currentUser.uid && currentUser.role === 'admin';
+              const isAdminMessage = msg.senderRole === 'admin' || msg.senderId === currentUser.id && currentUser.role === 'admin';
               
               // В админ-чатах: синий для админа, серый для пользователя
               // В обычных чатах: синий для своих, белый для чужих

@@ -1,291 +1,104 @@
-import { 
-  collection, 
-  doc, 
-  addDoc, 
-  updateDoc, 
-  getDocs, 
-  getDoc,
-  query, 
-  where, 
-  orderBy, 
-  serverTimestamp,
-  arrayUnion,
-  arrayRemove,
-  limit
-} from 'firebase/firestore';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage } from '../firebase';
-
 /**
- * Сервис для управления заказами на платформе ШвейМост
+ * Сервис для управления заказами через API
  * Обрабатывает создание заказов, отклики производителей, выбор исполнителя
  */
 
+import api, { handleApiError } from '../config/api';
+
 /**
  * Создает новый заказ от заказчика
- * @param {string} customerId - ID заказчика
  * @param {Object} orderData - Данные заказа
- * @param {Array} images - Массив файлов изображений (опционально)
- * @returns {Promise<string>} ID созданного заказа
+ * @param {Array} imageUrls - Массив URL изображений
+ * @returns {Promise<Object>} Созданный заказ
  */
-export const createOrder = async (customerId, orderData, images = []) => {
+export const createOrder = async (orderData, imageUrls = []) => {
   try {
-    // Загружаем изображения в Firebase Storage
-    const imageUrls = [];
-    for (const image of images) {
-      const imageRef = ref(storage, `orders/${customerId}/${Date.now()}_${image.name}`);
-      const imageSnapshot = await uploadBytes(imageRef, image);
-      const imageUrl = await getDownloadURL(imageSnapshot.ref);
-      imageUrls.push(imageUrl);
-    }
-
-    // Создаем заказ в Firestore
-    const order = {
-      customerId,
-      customerName: orderData.customerName,
-      title: orderData.title,
-      category: orderData.category,
-      quantity: parseInt(orderData.quantity),
-      fabric: orderData.fabric || '',
-      description: orderData.description,
-      budget: orderData.budget ? parseInt(orderData.budget) : null,
-      deadline: orderData.deadline,
-      imageUrls,
-      
-      // Статусы и управление
-      status: 'open', // open, in_progress, completed, cancelled
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-      
-      // Отклики и исполнитель
-      responses: [], // Массив откликов от производителей
-      selectedManufacturerId: null,
-      selectedManufacturerName: null,
-      
-      // Дополнительные поля
-      region: orderData.region || '',
-      priority: orderData.priority || 'normal', // low, normal, high
-      tags: orderData.tags || []
-    };
-
-    const docRef = await addDoc(collection(db, 'orders'), order);
+    const response = await api.post('/orders', {
+      ...orderData,
+      imageUrls
+    });
     
-    console.log('✅ Заказ создан:', docRef.id);
-    return docRef.id;
-
+    console.log('✅ Заказ создан:', response.data.id);
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка создания заказа:', error);
-    throw new Error('Не удалось создать заказ');
+    throw new Error(handleApiError(error, 'Не удалось создать заказ'));
   }
 };
 
 /**
- * Обновляет существующий заказ заказчика
+ * Обновляет существующий заказ
  * @param {string} orderId - ID заказа
  * @param {Object} orderData - Обновленные данные заказа
- * @param {Array} newImages - Массив новых файлов изображений (опционально)
- * @returns {Promise<void>}
+ * @param {Array} newImageUrls - Массив новых URL изображений
+ * @returns {Promise<Object>} Обновленный заказ
  */
-export const updateOrder = async (orderId, orderData, newImages = []) => {
+export const updateOrder = async (orderId, orderData, newImageUrls = []) => {
   try {
-    // Загружаем новые изображения если есть
-    const newImageUrls = [];
-    for (const image of newImages) {
-      const imageRef = ref(storage, `orders/${orderData.customerId}/${Date.now()}_${image.name}`);
-      const imageSnapshot = await uploadBytes(imageRef, image);
-      const imageUrl = await getDownloadURL(imageSnapshot.ref);
-      newImageUrls.push(imageUrl);
-    }
-
-    // Обновляем заказ
     const updateData = {
-      title: orderData.title,
-      category: orderData.category,
-      quantity: parseInt(orderData.quantity),
-      fabric: orderData.fabric || '',
-      description: orderData.description,
-      budget: orderData.budget ? parseInt(orderData.budget) : null,
-      deadline: orderData.deadline,
-      region: orderData.region || '',
-      priority: orderData.priority || 'normal',
-      updatedAt: serverTimestamp()
+      ...orderData,
+      imageUrls: [...(orderData.existingImages || []), ...newImageUrls]
     };
 
-    // Добавляем новые изображения к существующим если есть
-    if (newImageUrls.length > 0) {
-      updateData.imageUrls = [...(orderData.existingImages || []), ...newImageUrls];
-    }
-
-    await updateDoc(doc(db, 'orders', orderId), updateData);
+    const response = await api.put(`/orders/${orderId}`, updateData);
     
     console.log('✅ Заказ обновлен:', orderId);
-
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка обновления заказа:', error);
-    throw new Error('Не удалось обновить заказ');
+    throw new Error(handleApiError(error, 'Не удалось обновить заказ'));
   }
 };
 
 /**
- * Принимает отклик производителя на заказ
- * @param {string} orderId - ID заказа
- * @param {Object} response - Объект отклика производителя
- * @returns {Promise<void>}
+ * Получает полные данные заказов с пагинацией (для внутреннего использования)
+ * @param {Object} filters - Фильтры поиска
+ * @returns {Promise<Object>} Полные данные с пагинацией
  */
-export const acceptResponse = async (orderId, response) => {
+const getAllOrdersWithPagination = async (filters = {}) => {
   try {
-    await updateDoc(doc(db, 'orders', orderId), {
-      selectedManufacturerId: response.manufacturerId,
-      selectedManufacturerName: response.manufacturerName,
-      selectedResponse: response,
-      status: 'in_progress',
-      updatedAt: serverTimestamp()
-    });
+    const params = new URLSearchParams();
+    
+    if (filters.status) params.append('status', filters.status);
+    if (filters.category) params.append('category', filters.category);
+    if (filters.limit) params.append('limit', filters.limit.toString());
+    if (filters.offset) params.append('offset', filters.offset.toString());
 
-    console.log('✅ Отклик принят:', orderId);
+    const response = await api.get(`/orders?${params.toString()}`);
+    
+    return response.data; // Возвращаем полные данные с пагинацией
   } catch (error) {
-    console.error('❌ Ошибка принятия отклика:', error);
-    throw new Error('Не удалось принять отклик');
+    console.error('❌ Ошибка получения заказов:', error);
+    throw new Error(handleApiError(error, 'Не удалось загрузить заказы'));
   }
 };
 
 /**
- * Отклоняет отклик производителя
- * @param {string} orderId - ID заказа
- * @param {Object} response - Объект отклика для удаления
- * @returns {Promise<void>}
- */
-export const rejectResponse = async (orderId, response) => {
-  try {
-    await updateDoc(doc(db, 'orders', orderId), {
-      responses: arrayRemove(response),
-      updatedAt: serverTimestamp()
-    });
-
-    console.log('✅ Отклик отклонен:', orderId);
-  } catch (error) {
-    console.error('❌ Ошибка отклонения отклика:', error);
-    throw new Error('Не удалось отклонить отклик');
-  }
-};
-
-/**
- * Получает все открытые заказы для ленты производителей
+ * Получает все доступные заказы для текущего пользователя
  * @param {Object} filters - Фильтры для поиска
  * @returns {Promise<Array>} Список заказов
  */
 export const getAvailableOrders = async (filters = {}) => {
-  try {
-    // Упрощенный запрос без orderBy для избежания составных индексов
-    let q = query(
-      collection(db, 'orders'),
-      where('status', '==', 'open')
-    );
-
-    const querySnapshot = await getDocs(q);
-    const orders = [];
-    
-    querySnapshot.forEach((doc) => {
-      const data = doc.data();
-      // Применяем фильтры на клиенте
-      if (filters.category && data.category !== filters.category) {
-        return;
-      }
-      
-      orders.push({
-        id: doc.id,
-        ...data,
-        createdAt: data.createdAt?.toDate()?.toLocaleDateString('ru-RU'),
-        createdAtTimestamp: data.createdAt?.toDate()?.getTime() || 0,
-        deadline: data.deadline || 'Не указан',
-        responseCount: data.responses?.length || 0
-      });
-    });
-
-    // Сортируем на клиенте по времени создания (новые первыми)
-    orders.sort((a, b) => b.createdAtTimestamp - a.createdAtTimestamp);
-    
-    // Применяем limit на клиенте
-    if (filters.limit) {
-      return orders.slice(0, filters.limit);
-    }
-
-    return orders;
-
-  } catch (error) {
-    console.error('❌ Ошибка получения заказов:', error);
-    throw new Error('Не удалось загрузить заказы');
-  }
+  const data = await getAllOrdersWithPagination(filters);
+  return data.orders || []; // Возвращаем только массив заказов
 };
 
 /**
  * Получает заказы конкретного заказчика
- * @param {string} customerId - ID заказчика
- * @returns {Promise<Array>} Список заказов заказчика
+ * @param {Object} filters - Фильтры
+ * @returns {Promise<Object>} Список заказов заказчика
  */
-export const getCustomerOrders = async (customerId) => {
-  try {
-    // Упрощенный запрос без orderBy для избежания индексов
-    const q = query(
-      collection(db, 'orders'),
-      where('customerId', '==', customerId)
-    );
-
-    const querySnapshot = await getDocs(q);
-    const orders = [];
-    
-    querySnapshot.forEach((doc) => {
-      const data = doc.data();
-      orders.push({
-        id: doc.id,
-        ...data,
-        createdAt: data.createdAt?.toDate()?.toLocaleDateString('ru-RU'),
-        updatedAt: data.updatedAt?.toDate()?.toLocaleDateString('ru-RU'),
-        responseCount: data.responses?.length || 0
-      });
-    });
-
-    return orders;
-
-  } catch (error) {
-    console.error('❌ Ошибка получения заказов заказчика:', error);
-    throw new Error('Не удалось загрузить ваши заказы');
-  }
+export const getCustomerOrders = async (filters = {}) => {
+  return getAvailableOrders(filters);
 };
 
 /**
- * Получает заказы производителя (на которые он откликнулся или выполняет)
- * @param {string} manufacturerId - ID производителя
- * @returns {Promise<Array>} Список заказов производителя
+ * Получает заказы производителя
+ * @param {Object} filters - Фильтры
+ * @returns {Promise<Object>} Список заказов производителя
  */
-export const getManufacturerOrders = async (manufacturerId) => {
-  try {
-    // Получаем заказы где производитель выбран исполнителем
-    // Упрощенный запрос без orderBy для избежания индексов
-    const activeOrdersQuery = query(
-      collection(db, 'orders'),
-      where('selectedManufacturerId', '==', manufacturerId)
-    );
-
-    const querySnapshot = await getDocs(activeOrdersQuery);
-    const orders = [];
-    
-    querySnapshot.forEach((doc) => {
-      const data = doc.data();
-      orders.push({
-        id: doc.id,
-        ...data,
-        createdAt: data.createdAt?.toDate()?.toLocaleDateString('ru-RU'),
-        updatedAt: data.updatedAt?.toDate()?.toLocaleDateString('ru-RU')
-      });
-    });
-
-    return orders;
-
-  } catch (error) {
-    console.error('❌ Ошибка получения заказов производителя:', error);
-    throw new Error('Не удалось загрузить ваши заказы');
-  }
+export const getManufacturerOrders = async (filters = {}) => {
+  return getAvailableOrders(filters);
 };
 
 /**
@@ -295,89 +108,49 @@ export const getManufacturerOrders = async (manufacturerId) => {
  */
 export const getOrderById = async (orderId) => {
   try {
-    const orderRef = doc(db, 'orders', orderId);
-    const orderDoc = await getDoc(orderRef);
-    
-    if (!orderDoc.exists()) {
-      return null;
-    }
-    
-    const data = orderDoc.data();
-    
-    return {
-      id: orderDoc.id,
-      ...data,
-      responseCount: data.responses?.length || 0,
-      // Сохраняем timestamp объекты для компонентов которые их используют
-      createdAt: data.createdAt,
-      updatedAt: data.updatedAt,
-      productionStatusUpdatedAt: data.productionStatusUpdatedAt
-    };
-    
+    const response = await api.get(`/orders/${orderId}`);
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка получения заказа:', error);
-    throw new Error('Не удалось загрузить заказ');
+    throw new Error(handleApiError(error, 'Не удалось загрузить заказ'));
   }
 };
 
 /**
  * Создает отклик производителя на заказ
  * @param {string} orderId - ID заказа
- * @param {string} manufacturerId - ID производителя
  * @param {Object} responseData - Данные отклика
- * @returns {Promise<void>}
+ * @returns {Promise<Object>} Созданный отклик
  */
-export const submitOrderResponse = async (orderId, manufacturerId, responseData) => {
+export const submitOrderResponse = async (orderId, responseData) => {
   try {
-    const now = new Date();
-    const response = {
-      id: `resp_${Date.now()}`,
-      manufacturerId,
-      manufacturerName: responseData.manufacturerName,
-      company: responseData.company,
-      proposedPrice: parseInt(responseData.proposedPrice),
-      proposedDeadline: responseData.proposedDeadline,
-      message: responseData.message || '',
-      submittedAt: now,
-      status: 'pending' // pending, accepted, rejected
-    };
-
-    // Добавляем отклик к заказу
-    await updateDoc(doc(db, 'orders', orderId), {
-      responses: arrayUnion(response),
-      updatedAt: serverTimestamp()
-    });
-
+    const response = await api.post(`/orders/${orderId}/responses`, responseData);
+    
     console.log('✅ Отклик на заказ отправлен');
-
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка отправки отклика:', error);
-    throw new Error('Не удалось отправить отклик на заказ');
+    throw new Error(handleApiError(error, 'Не удалось отправить отклик на заказ'));
   }
 };
 
 /**
  * Заказчик выбирает производителя для выполнения заказа
  * @param {string} orderId - ID заказа
- * @param {Object} selectedResponse - Выбранный отклик
- * @returns {Promise<void>}
+ * @param {string} responseId - ID выбранного отклика
+ * @returns {Promise<Object>} Обновленный заказ
  */
-export const selectManufacturer = async (orderId, selectedResponse) => {
+export const selectManufacturer = async (orderId, responseId) => {
   try {
-    await updateDoc(doc(db, 'orders', orderId), {
-      selectedManufacturerId: selectedResponse.manufacturerId,
-      selectedManufacturerName: selectedResponse.manufacturerName,
-      selectedResponse: selectedResponse,
-      status: 'in_progress',
-      updatedAt: serverTimestamp(),
-      workStartedAt: serverTimestamp()
+    const response = await api.put(`/orders/${orderId}/select-manufacturer`, {
+      responseId
     });
-
+    
     console.log('✅ Производитель выбран для заказа');
-
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка выбора производителя:', error);
-    throw new Error('Не удалось выбрать производителя');
+    throw new Error(handleApiError(error, 'Не удалось выбрать производителя'));
   }
 };
 
@@ -385,103 +158,75 @@ export const selectManufacturer = async (orderId, selectedResponse) => {
  * Обновляет статус заказа
  * @param {string} orderId - ID заказа
  * @param {string} newStatus - Новый статус
- * @param {string} userId - ID пользователя, который меняет статус
- * @returns {Promise<void>}
+ * @returns {Promise<Object>} Обновленный заказ
  */
-export const updateOrderStatus = async (orderId, newStatus, userId) => {
+export const updateOrderStatus = async (orderId, newStatus) => {
   try {
-    const updateData = {
-      status: newStatus,
-      updatedAt: serverTimestamp(),
-      lastUpdatedBy: userId
-    };
-
-    // Добавляем специальные поля для определенных статусов
-    if (newStatus === 'completed') {
-      updateData.completedAt = serverTimestamp();
-    } else if (newStatus === 'cancelled') {
-      updateData.cancelledAt = serverTimestamp();
-    }
-
-    await updateDoc(doc(db, 'orders', orderId), updateData);
+    const response = await api.put(`/orders/${orderId}/status`, {
+      status: newStatus
+    });
     
     console.log('✅ Статус заказа обновлен:', newStatus);
-
+    return response.data;
   } catch (error) {
     console.error('❌ Ошибка обновления статуса:', error);
-    throw new Error('Не удалось обновить статус заказа');
+    throw new Error(handleApiError(error, 'Не удалось обновить статус заказа'));
   }
 };
 
 /**
- * Получает детальную информацию о заказе
+ * Обновляет производственный статус заказа
+ * @param {string} orderId - ID заказа
+ * @param {string} productionStatus - Новый производственный статус
+ * @returns {Promise<Object>} Обновленный заказ
+ */
+export const updateProductionStatus = async (orderId, productionStatus) => {
+  try {
+    const response = await api.put(`/orders/${orderId}/production-status`, {
+      productionStatus
+    });
+    
+    console.log('✅ Производственный статус обновлен:', productionStatus);
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка обновления производственного статуса:', error);
+    throw error;
+  }
+};
+
+/**
+ * Заказчик подтверждает получение заказа
+ * @param {string} orderId - ID заказа
+ * @returns {Promise<Object>} Подтвержденный заказ
+ */
+export const confirmOrderCompletion = async (orderId) => {
+  try {
+    const response = await api.post(`/orders/${orderId}/confirm-completion`);
+    
+    console.log('✅ Заказ подтвержден заказчиком');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка подтверждения заказа:', error);
+    throw error;
+  }
+};
+
+/**
+ * Получает детальную информацию о заказе (alias для getOrderById)
  * @param {string} orderId - ID заказа
  * @returns {Promise<Object>} Детали заказа
  */
 export const getOrderDetails = async (orderId) => {
-  try {
-    const orderDoc = await getDoc(doc(db, 'orders', orderId));
-    
-    if (!orderDoc.exists()) {
-      throw new Error('Заказ не найден');
-    }
-
-    const data = orderDoc.data();
-    return {
-      id: orderDoc.id,
-      ...data,
-      createdAt: data.createdAt?.toDate()?.toLocaleDateString('ru-RU'),
-      updatedAt: data.updatedAt?.toDate()?.toLocaleDateString('ru-RU'),
-      workStartedAt: data.workStartedAt?.toDate()?.toLocaleDateString('ru-RU'),
-      completedAt: data.completedAt?.toDate()?.toLocaleDateString('ru-RU'),
-      responseCount: data.responses?.length || 0
-    };
-
-  } catch (error) {
-    console.error('❌ Ошибка получения деталей заказа:', error);
-    throw new Error('Не удалось загрузить детали заказа');
-  }
+  return getOrderById(orderId);
 };
 
 /**
  * Получает все заказы для админ-панели
  * @param {Object} filters - Фильтры
- * @returns {Promise<Array>} Список всех заказов
+ * @returns {Promise<Object>} Список всех заказов
  */
 export const getAllOrders = async (filters = {}) => {
-  try {
-    let q = query(
-      collection(db, 'orders'),
-      orderBy('createdAt', 'desc')
-    );
-
-    if (filters.status && filters.status !== 'all') {
-      q = query(q, where('status', '==', filters.status));
-    }
-
-    if (filters.limit) {
-      q = query(q, limit(filters.limit));
-    }
-
-    const querySnapshot = await getDocs(q);
-    const orders = [];
-    
-    querySnapshot.forEach((doc) => {
-      const data = doc.data();
-      orders.push({
-        id: doc.id,
-        ...data,
-        createdAt: data.createdAt?.toDate()?.toLocaleDateString('ru-RU'),
-        updatedAt: data.updatedAt?.toDate()?.toLocaleDateString('ru-RU')
-      });
-    });
-
-    return orders;
-
-  } catch (error) {
-    console.error('❌ Ошибка получения всех заказов:', error);
-    throw new Error('Не удалось загрузить заказы');
-  }
+  return getAvailableOrders(filters);
 };
 
 /**
@@ -490,18 +235,22 @@ export const getAllOrders = async (filters = {}) => {
  */
 export const getOrdersStats = async () => {
   try {
-    const allOrders = await getAllOrders();
-    
-    const stats = {
-      total: allOrders.length,
-      open: allOrders.filter(o => o.status === 'open').length,
-      inProgress: allOrders.filter(o => o.status === 'in_progress').length,
-      completed: allOrders.filter(o => o.status === 'completed').length,
-      cancelled: allOrders.filter(o => o.status === 'cancelled').length
+    // Получаем заказы с разными статусами
+    const [openOrders, inProgressOrders, completedOrders, cancelledOrders] = await Promise.all([
+      getAllOrdersWithPagination({ status: 'open', limit: 1 }),
+      getAllOrdersWithPagination({ status: 'in_progress', limit: 1 }),
+      getAllOrdersWithPagination({ status: 'completed', limit: 1 }),
+      getAllOrdersWithPagination({ status: 'cancelled', limit: 1 })
+    ]);
+
+    return {
+      total: (openOrders.pagination?.total || 0) + (inProgressOrders.pagination?.total || 0) + 
+             (completedOrders.pagination?.total || 0) + (cancelledOrders.pagination?.total || 0),
+      open: openOrders.pagination?.total || 0,
+      inProgress: inProgressOrders.pagination?.total || 0,
+      completed: completedOrders.pagination?.total || 0,
+      cancelled: cancelledOrders.pagination?.total || 0
     };
-
-    return stats;
-
   } catch (error) {
     console.error('❌ Ошибка получения статистики:', error);
     return {
@@ -512,6 +261,45 @@ export const getOrdersStats = async () => {
       cancelled: 0
     };
   }
+};
+
+/**
+ * Производственные статусы заказа (константы)
+ */
+export const PRODUCTION_STATUSES = {
+  AWAITING_PAYMENT: 'awaiting_payment',
+  MATERIALS_PURCHASE: 'materials_purchase',
+  PATTERN_DEVELOPMENT: 'pattern_development',
+  CUTTING_PREP: 'cutting_prep',
+  SEWING: 'sewing',
+  QUALITY_CONTROL: 'quality_control',
+  PACKAGING: 'packaging',
+  SHIPPED: 'shipped',
+  AWAITING_FINAL_PAYMENT: 'awaiting_final_payment',
+  AWAITING_CONFIRMATION: 'awaiting_confirmation'
+};
+
+/**
+ * Получить текст производственного статуса
+ * @param {string} status - Статус
+ * @returns {string} Текст статуса
+ */
+export const getProductionStatusText = (status) => {
+  const texts = {
+    [PRODUCTION_STATUSES.AWAITING_PAYMENT]: '💰 Ожидание оплаты',
+    [PRODUCTION_STATUSES.MATERIALS_PURCHASE]: '🛒 Закупка материалов',
+    [PRODUCTION_STATUSES.PATTERN_DEVELOPMENT]: '📐 Разработка лекала',
+    [PRODUCTION_STATUSES.CUTTING_PREP]: '✂️ Подготовка кроя',
+    [PRODUCTION_STATUSES.SEWING]: '🧵 Пошив',
+    [PRODUCTION_STATUSES.QUALITY_CONTROL]: '✅ Контроль качества',
+    [PRODUCTION_STATUSES.PACKAGING]: '📦 Упаковка',
+    [PRODUCTION_STATUSES.SHIPPED]: '🚚 Отправлено',
+    [PRODUCTION_STATUSES.AWAITING_FINAL_PAYMENT]: '💵 Ожидание полной оплаты',
+    [PRODUCTION_STATUSES.AWAITING_CONFIRMATION]: '⏳ Ожидание подтверждения',
+    'customer_confirmed': '✅ Подтверждено заказчиком'
+  };
+  
+  return texts[status] || status;
 };
 
 /**
@@ -547,126 +335,40 @@ export const getStatusStyles = (status) => {
 };
 
 /**
- * Производственные статусы заказа (для производителя)
- */
-export const PRODUCTION_STATUSES = {
-  AWAITING_PAYMENT: 'awaiting_payment',           // Ожидание предоплаты/полной оплаты
-  MATERIALS_PURCHASE: 'materials_purchase',       // Закупка материалов
-  PATTERN_DEVELOPMENT: 'pattern_development',     // Разработка лекала
-  CUTTING_PREP: 'cutting_prep',                   // Подготовка кроя
-  SEWING: 'sewing',                               // Пошив
-  QUALITY_CONTROL: 'quality_control',             // ОТК (Отдел технического контроля)
-  PACKAGING: 'packaging',                         // Упаковка
-  SHIPPED: 'shipped',                             // Отправка
-  AWAITING_FINAL_PAYMENT: 'awaiting_final_payment', // Ожидание полной оплаты
-  AWAITING_CONFIRMATION: 'awaiting_confirmation'  // Ожидание подтверждения заказчика
-};
-
-/**
- * Получить текст производственного статуса
- */
-export const getProductionStatusText = (status) => {
-  const texts = {
-    [PRODUCTION_STATUSES.AWAITING_PAYMENT]: '💰 Ожидание оплаты',
-    [PRODUCTION_STATUSES.MATERIALS_PURCHASE]: '🛒 Закупка материалов',
-    [PRODUCTION_STATUSES.PATTERN_DEVELOPMENT]: '📐 Разработка лекала',
-    [PRODUCTION_STATUSES.CUTTING_PREP]: '✂️ Подготовка кроя',
-    [PRODUCTION_STATUSES.SEWING]: '🧵 Пошив',
-    [PRODUCTION_STATUSES.QUALITY_CONTROL]: '✅ Контроль качества',
-    [PRODUCTION_STATUSES.PACKAGING]: '📦 Упаковка',
-    [PRODUCTION_STATUSES.SHIPPED]: '🚚 Отправлено',
-    [PRODUCTION_STATUSES.AWAITING_FINAL_PAYMENT]: '💵 Ожидание полной оплаты',
-    [PRODUCTION_STATUSES.AWAITING_CONFIRMATION]: '⏳ Ожидание подтверждения',
-    'customer_confirmed': '✅ Подтверждено заказчиком'
-  };
-  
-  return texts[status] || status;
-};
-
-/**
- * Обновляет производственный статус заказа (только для производителя)
+ * Принимает отклик производителя на заказ
  * @param {string} orderId - ID заказа
- * @param {string} newStatus - Новый производственный статус
- * @param {string} manufacturerId - ID производителя
- * @returns {Promise<void>}
+ * @param {string} responseId - ID отклика
+ * @returns {Promise<Object>} Обновленный заказ
  */
-export const updateProductionStatus = async (orderId, newStatus, manufacturerId) => {
+export const acceptResponse = async (orderId, responseId) => {
   try {
-    const orderRef = doc(db, 'orders', orderId);
-    const orderDoc = await getDoc(orderRef);
+    const response = await api.post(`/orders/${orderId}/responses/${responseId}/accept`);
     
-    if (!orderDoc.exists()) {
-      throw new Error('Заказ не найден');
-    }
-    
-    const orderData = orderDoc.data();
-    
-    // Проверяем что производитель является исполнителем
-    if (orderData.selectedManufacturerId !== manufacturerId) {
-      throw new Error('Только назначенный производитель может обновлять статус');
-    }
-    
-    // Если производитель отмечает "отправлено", автоматически переходим в ожидание подтверждения
-    const finalStatus = newStatus === PRODUCTION_STATUSES.SHIPPED 
-      ? PRODUCTION_STATUSES.AWAITING_CONFIRMATION 
-      : newStatus;
-    
-    // Обновляем статус
-    await updateDoc(orderRef, {
-      productionStatus: finalStatus,
-      productionStatusUpdatedAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
-    
-    console.log('✅ Производственный статус обновлен:', finalStatus);
-    
+    console.log('✅ Отклик принят');
+    return response.data;
   } catch (error) {
-    console.error('❌ Ошибка обновления производственного статуса:', error);
-    throw error;
+    console.error('❌ Ошибка принятия отклика:', error);
+    throw new Error(handleApiError(error, 'Не удалось принять отклик'));
   }
 };
 
 /**
- * Заказчик подтверждает получение заказа
+ * Отклоняет отклик производителя на заказ
  * @param {string} orderId - ID заказа
- * @param {string} customerId - ID заказчика
- * @returns {Promise<void>}
+ * @param {string} responseId - ID отклика
+ * @param {string} reason - Причина отклонения (опционально)
+ * @returns {Promise<Object>} Результат операции
  */
-export const confirmOrderCompletion = async (orderId, customerId) => {
+export const rejectResponse = async (orderId, responseId, reason = '') => {
   try {
-    const orderRef = doc(db, 'orders', orderId);
-    const orderDoc = await getDoc(orderRef);
-    
-    if (!orderDoc.exists()) {
-      throw new Error('Заказ не найден');
-    }
-    
-    const orderData = orderDoc.data();
-    
-    // Проверяем что это заказчик этого заказа
-    if (orderData.customerId !== customerId) {
-      throw new Error('Только заказчик может подтвердить получение');
-    }
-    
-    // Проверяем что заказ действительно ожидает подтверждения
-    if (orderData.productionStatus !== PRODUCTION_STATUSES.AWAITING_CONFIRMATION) {
-      throw new Error('Заказ не готов к подтверждению');
-    }
-    
-    // Подтверждаем завершение (сохраняем финальный статус для истории)
-    await updateDoc(orderRef, {
-      status: 'completed',
-      productionStatus: 'customer_confirmed', // Сохраняем финальный статус
-      completedAt: serverTimestamp(),
-      confirmedByCustomer: true,
-      confirmedAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+    const response = await api.post(`/orders/${orderId}/responses/${responseId}/reject`, {
+      reason
     });
     
-    console.log('✅ Заказ подтвержден заказчиком');
-    
+    console.log('✅ Отклик отклонен');
+    return response.data;
   } catch (error) {
-    console.error('❌ Ошибка подтверждения заказа:', error);
-    throw error;
+    console.error('❌ Ошибка отклонения отклика:', error);
+    throw new Error(handleApiError(error, 'Не удалось отклонить отклик'));
   }
 };

@@ -50,7 +50,7 @@ const ChatComponent = ({ orderId, orderData, onClose }) => {
     });
 
     // Отмечаем сообщения как прочитанные при открытии
-    markMessagesAsRead(orderId, currentUser.uid);
+    markMessagesAsRead(orderId, currentUser.id);
 
     return () => {
       unsubscribe();
@@ -77,8 +77,8 @@ const ChatComponent = ({ orderId, orderData, onClose }) => {
     try {
       await sendMessage(
         orderId,
-        currentUser.uid,
-        currentUser.name || currentUser.displayName,
+        currentUser.id,
+        currentUser.name,
         messageText,
         isCustomer ? 'customer' : 'manufacturer'
       );
@@ -116,8 +116,8 @@ const ChatComponent = ({ orderId, orderData, onClose }) => {
     try {
       await sendImage(
         orderId,
-        currentUser.uid,
-        currentUser.name || currentUser.displayName,
+        currentUser.id,
+        currentUser.name,
         file,
         isCustomer ? 'customer' : 'manufacturer'
       );
@@ -151,8 +151,8 @@ const ChatComponent = ({ orderId, orderData, onClose }) => {
     try {
       await sendFile(
         orderId,
-        currentUser.uid,
-        currentUser.name || currentUser.displayName,
+        currentUser.id,
+        currentUser.name,
         file,
         isCustomer ? 'customer' : 'manufacturer'
       );
