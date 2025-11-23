@@ -30,7 +30,13 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
       setProcessing(response.manufacturerId);
 
       // Используем сервисную функцию для принятия отклика
-      await acceptResponse(order.id, response);
+      // Передаем responseId (id отклика из базы данных)
+      const responseId = response.id || response.responseId;
+      if (!responseId) {
+        throw new Error('ID отклика не найден');
+      }
+
+      await acceptResponse(order.id, responseId);
 
       await showAlert('Отклик принят! Теперь вы можете общаться с производителем в чате.', 'Успех');
       onSuccess && onSuccess();
@@ -58,7 +64,13 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
       setProcessing(response.manufacturerId);
 
       // Используем сервисную функцию для отклонения отклика
-      await rejectResponse(order.id, response);
+      // Передаем responseId (id отклика из базы данных)
+      const responseId = response.id || response.responseId;
+      if (!responseId) {
+        throw new Error('ID отклика не найден');
+      }
+
+      await rejectResponse(order.id, responseId);
 
       await showAlert('Отклик отклонен', 'Выполнено');
       onSuccess && onSuccess();

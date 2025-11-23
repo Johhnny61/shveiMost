@@ -201,6 +201,25 @@ export const submitOrderResponse = async (orderId, responseData) => {
 };
 
 /**
+ * Обновляет существующий отклик производителя на заказ
+ * @param {string} orderId - ID заказа
+ * @param {string} responseId - ID отклика
+ * @param {Object} responseData - Данные отклика (proposedPrice, proposedDeadline, message)
+ * @returns {Promise<Object>} Обновленный отклик
+ */
+export const updateOrderResponse = async (orderId, responseId, responseData) => {
+  try {
+    const response = await api.put(`/orders/${orderId}/responses/${responseId}`, responseData);
+    
+    console.log('✅ Отклик обновлен');
+    return response?.data || response;
+  } catch (error) {
+    console.error('❌ Ошибка обновления отклика:', error);
+    throw new Error(handleApiError(error, 'Не удалось обновить отклик'));
+  }
+};
+
+/**
  * Заказчик выбирает производителя для выполнения заказа
  * @param {string} orderId - ID заказа
  * @param {string} responseId - ID выбранного отклика
@@ -403,15 +422,18 @@ export const getStatusStyles = (status) => {
 /**
  * Принимает отклик производителя на заказ
  * @param {string} orderId - ID заказа
- * @param {string} responseId - ID отклика
+ * @param {string} responseId - ID отклика (или объект response с полем id)
  * @returns {Promise<Object>} Обновленный заказ
  */
 export const acceptResponse = async (orderId, responseId) => {
   try {
-    const response = await api.post(`/orders/${orderId}/responses/${responseId}/accept`);
+    // Поддерживаем как строку responseId, так и объект response
+    const id = typeof responseId === 'string' ? responseId : responseId?.id || responseId;
+    
+    const response = await api.post(`/orders/${orderId}/responses/${id}/accept`);
     
     console.log('✅ Отклик принят');
-    return response.data;
+    return response?.data || response;
   } catch (error) {
     console.error('❌ Ошибка принятия отклика:', error);
     throw new Error(handleApiError(error, 'Не удалось принять отклик'));
@@ -421,18 +443,21 @@ export const acceptResponse = async (orderId, responseId) => {
 /**
  * Отклоняет отклик производителя на заказ
  * @param {string} orderId - ID заказа
- * @param {string} responseId - ID отклика
+ * @param {string} responseId - ID отклика (или объект response с полем id)
  * @param {string} reason - Причина отклонения (опционально)
  * @returns {Promise<Object>} Результат операции
  */
 export const rejectResponse = async (orderId, responseId, reason = '') => {
   try {
-    const response = await api.post(`/orders/${orderId}/responses/${responseId}/reject`, {
+    // Поддерживаем как строку responseId, так и объект response
+    const id = typeof responseId === 'string' ? responseId : responseId?.id || responseId;
+    
+    const response = await api.post(`/orders/${orderId}/responses/${id}/reject`, {
       reason
     });
     
     console.log('✅ Отклик отклонен');
-    return response.data;
+    return response?.data || response;
   } catch (error) {
     console.error('❌ Ошибка отклонения отклика:', error);
     throw new Error(handleApiError(error, 'Не удалось отклонить отклик'));

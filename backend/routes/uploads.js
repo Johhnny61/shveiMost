@@ -187,6 +187,27 @@ const handleMulterError = (err, req, res, next) => {
 };
 
 /**
+ * Получает базовый URL для файлов
+ * Использует переменные окружения в приоритете:
+ * 1. BASE_URL - явно заданный базовый URL
+ * 2. RAILWAY_PUBLIC_DOMAIN - домен Railway (если используется)
+ * 3. Fallback на localhost для разработки
+ */
+const getBaseUrl = () => {
+  if (process.env.BASE_URL) {
+    return process.env.BASE_URL;
+  }
+  
+  if (process.env.RAILWAY_PUBLIC_DOMAIN) {
+    return `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`;
+  }
+  
+  // Fallback для локальной разработки
+  const port = process.env.PORT || 5000;
+  return `http://localhost:${port}`;
+};
+
+/**
  * POST /api/uploads/image
  * Загрузка изображения
  */
@@ -199,7 +220,7 @@ router.post('/image',
       throw new AppError('Файл изображения не найден', 400);
     }
 
-    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+    const baseUrl = getBaseUrl();
     const imageUrl = `${baseUrl}/uploads/images/${req.file.filename}`;
 
     res.json(createSuccessResponse({
@@ -225,7 +246,7 @@ router.post('/images',
       throw new AppError('Файлы изображений не найдены', 400);
     }
 
-    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3001}`;
+    const baseUrl = getBaseUrl();
     
     const images = req.files.map(file => ({
       fileName: file.filename,
@@ -254,7 +275,7 @@ router.post('/document',
       throw new AppError('Файл документа не найден', 400);
     }
 
-    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3001}`;
+    const baseUrl = getBaseUrl();
     const documentUrl = `${baseUrl}/uploads/documents/${req.file.filename}`;
 
     res.json(createSuccessResponse({
@@ -279,7 +300,7 @@ router.post('/verification',
       throw new AppError('Файлы документов не найдены', 400);
     }
 
-    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3001}`;
+    const baseUrl = getBaseUrl();
     
     const documents = req.files.map(file => ({
       fileName: file.filename,
@@ -308,7 +329,7 @@ router.post('/payment-receipt',
       throw new AppError('Файл чека не найден', 400);
     }
 
-    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3001}`;
+    const baseUrl = getBaseUrl();
     const receiptUrl = `${baseUrl}/uploads/payments/${req.file.filename}`;
 
     res.json(createSuccessResponse({
@@ -333,7 +354,7 @@ router.post('/chat-file',
       throw new AppError('Файл не найден', 400);
     }
 
-    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3001}`;
+    const baseUrl = getBaseUrl();
     const fileUrl = `${baseUrl}/uploads/chat/${req.file.filename}`;
 
     const isImage = req.file.mimetype.startsWith('image/');
@@ -361,7 +382,7 @@ router.post('/order-images',
       throw new AppError('Файлы изображений не найдены', 400);
     }
 
-    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3001}`;
+    const baseUrl = getBaseUrl();
     
     const images = req.files.map(file => ({
       fileName: file.filename,
@@ -448,7 +469,7 @@ router.get('/info/:category/:filename', [
 
   try {
     const stats = await fs.stat(filePath);
-    const baseUrl = process.env.BASE_URL || `http://localhost:${process.env.PORT || 3001}`;
+    const baseUrl = getBaseUrl();
     
     res.json(createSuccessResponse({
       fileName: filename,

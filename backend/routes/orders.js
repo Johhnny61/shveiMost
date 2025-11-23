@@ -1083,6 +1083,261 @@ router.post('/:id/responses', verifiedManufacturerOnly, [
 }));
 
 /**
+ * PUT /api/orders/:id/responses/:responseId
+ * Обновление отклика производителем (только свой отклик)
+ */
+router.put('/:id/responses/:responseId', verifiedManufacturerOnly, [
+  param('id')
+    .isUUID()
+    .withMessage('Неверный ID заказа'),
+  param('responseId')
+    .isUUID()
+    .withMessage('Неверный ID отклика'),
+  body('proposedPrice')
+    .isInt({ min: 1 })
+    .withMessage('Предложенная цена должна быть положительным числом'),
+  body('proposedDeadline')
+    .isLength({ min: 1, max: 255 })
+    .withMessage('Предложенный срок должен содержать от 1 до 255 символов'),
+  body('message')
+    .optional()
+    .isLength({ max: 1000 })
+    .withMessage('Сообщение не должно превышать 1000 символов')
+], catchAsync(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      error: 'Ошибка валидации данных',
+      details: errors.array()
+    });
+  }
+
+  const { id, responseId } = req.params;
+  const { proposedPrice, proposedDeadline, message = '' } = req.body;
+
+  // Проверяем существование заказа и его статус
+  const orderResult = await query(
+    'SELECT status, customer_id FROM orders WHERE id = $1',
+    [id]
+  );
+
+  if (orderResult.rows.length === 0) {
+    throw new AppError('Заказ не найден', 404);
+  }
+
+  const order = orderResult.rows[0];
+
+  if (order.status !== 'open') {
+    throw new AppError('На этот заказ нельзя редактировать отклики', 400);
+  }
+
+  // Проверяем существующий отклик и что он принадлежит текущему производителю
+  const existingResponse = await query(
+    'SELECT id, status FROM order_responses WHERE id = $1 AND order_id = $2 AND manufacturer_id = $3',
+    [responseId, id, req.user.id]
+  );
+
+  if (existingResponse.rows.length === 0) {
+    throw new AppError('Отклик не найден или у вас нет прав для его редактирования', 404);
+  }
+
+  const response = existingResponse.rows[0];
+
+  // Нельзя редактировать принятый или отклоненный отклик
+  if (response.status === 'accepted' || response.status === 'rejected') {
+    throw new AppError('Нельзя редактировать отклик с таким статусом', 400);
+  }
+
+  // Обновляем отклик
+  const result = await query(`
+    UPDATE order_responses 
+    SET 
+      proposed_price = $1,
+      proposed_deadline = $2,
+      message = $3,
+      updated_at = CURRENT_TIMESTAMP
+    WHERE id = $4 AND order_id = $5 AND manufacturer_id = $6
+    RETURNING *
+  `, [
+    parseInt(proposedPrice),
+    proposedDeadline,
+    message,
+    responseId,
+    id,
+    req.user.id
+  ]);
+
+  res.json(createSuccessResponse({
+    ...result.rows[0],
+    submittedAt: result.rows[0].submitted_at
+  }, 'Отклик успешно обновлен'));
+}));
+
+/**
+ * POST /api/orders/:id/responses/:responseId/accept
+ * Принятие отклика заказчиком
+ */
+router.post('/:id/responses/:responseId/accept', customerOnly, [
+  param('id')
+    .isUUID()
+    .withMessage('Неверный ID заказа'),
+  param('responseId')
+    .isUUID()
+    .withMessage('Неверный ID отклика')
+], catchAsync(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      error: 'Ошибка валидации параметров',
+      details: errors.array()
+    });
+  }
+
+  const { id, responseId } = req.params;
+
+  const result = await transaction(async (client) => {
+    // Проверяем заказ
+    const orderResult = await client.query(
+      'SELECT customer_id, status FROM orders WHERE id = $1',
+      [id]
+    );
+
+    if (orderResult.rows.length === 0) {
+      throw new AppError('Заказ не найден', 404);
+    }
+
+    const order = orderResult.rows[0];
+
+    if (order.customer_id !== req.user.id && req.user.role !== 'admin') {
+      throw new AppError('Только заказчик может принять отклик', 403);
+    }
+
+    if (order.status !== 'open') {
+      throw new AppError('Нельзя принять отклик для этого заказа', 400);
+    }
+
+    // Получаем отклик
+    const responseResult = await client.query(
+      'SELECT * FROM order_responses WHERE id = $1 AND order_id = $2',
+      [responseId, id]
+    );
+
+    if (responseResult.rows.length === 0) {
+      throw new AppError('Отклик не найден', 404);
+    }
+
+    const selectedResponse = responseResult.rows[0];
+
+    // Обновляем заказ
+    const updateResult = await client.query(`
+      UPDATE orders 
+      SET 
+        selected_manufacturer_id = $1,
+        selected_manufacturer_name = $2,
+        selected_response = $3,
+        status = 'in_progress',
+        work_started_at = CURRENT_TIMESTAMP,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $4
+      RETURNING *
+    `, [
+      selectedResponse.manufacturer_id,
+      selectedResponse.manufacturer_name,
+      JSON.stringify(selectedResponse),
+      id
+    ]);
+
+    // Обновляем статус отклика на принятый
+    await client.query(
+      'UPDATE order_responses SET status = $1 WHERE id = $2',
+      ['accepted', responseId]
+    );
+
+    // Отклоняем остальные отклики
+    await client.query(
+      'UPDATE order_responses SET status = $1 WHERE order_id = $2 AND id != $3',
+      ['rejected', id, responseId]
+    );
+
+    return updateResult.rows[0];
+  });
+
+  res.json(createSuccessResponse(result, 'Отклик успешно принят'));
+}));
+
+/**
+ * POST /api/orders/:id/responses/:responseId/reject
+ * Отклонение отклика заказчиком
+ */
+router.post('/:id/responses/:responseId/reject', customerOnly, [
+  param('id')
+    .isUUID()
+    .withMessage('Неверный ID заказа'),
+  param('responseId')
+    .isUUID()
+    .withMessage('Неверный ID отклика'),
+  body('reason')
+    .optional()
+    .isLength({ max: 500 })
+    .withMessage('Причина отклонения не должна превышать 500 символов')
+], catchAsync(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      error: 'Ошибка валидации параметров',
+      details: errors.array()
+    });
+  }
+
+  const { id, responseId } = req.params;
+  const { reason = '' } = req.body;
+
+  // Проверяем заказ
+  const orderResult = await query(
+    'SELECT customer_id, status FROM orders WHERE id = $1',
+    [id]
+  );
+
+  if (orderResult.rows.length === 0) {
+    throw new AppError('Заказ не найден', 404);
+  }
+
+  const order = orderResult.rows[0];
+
+  if (order.customer_id !== req.user.id && req.user.role !== 'admin') {
+    throw new AppError('Только заказчик может отклонить отклик', 403);
+  }
+
+  if (order.status !== 'open') {
+    throw new AppError('Нельзя отклонить отклик для этого заказа', 400);
+  }
+
+  // Проверяем отклик
+  const responseResult = await query(
+    'SELECT id, status FROM order_responses WHERE id = $1 AND order_id = $2',
+    [responseId, id]
+  );
+
+  if (responseResult.rows.length === 0) {
+    throw new AppError('Отклик не найден', 404);
+  }
+
+  const response = responseResult.rows[0];
+
+  if (response.status === 'accepted') {
+    throw new AppError('Нельзя отклонить уже принятый отклик', 400);
+  }
+
+  // Обновляем статус отклика на отклоненный
+  const result = await query(
+    'UPDATE order_responses SET status = $1, rejection_reason = $2 WHERE id = $3 RETURNING *',
+    ['rejected', reason || null, responseId]
+  );
+
+  res.json(createSuccessResponse(result.rows[0], 'Отклик успешно отклонен'));
+}));
+
+/**
  * POST /api/orders/:id/confirm-completion
  * Подтверждение получения заказа заказчиком
  */

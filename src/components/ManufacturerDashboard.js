@@ -4,6 +4,7 @@ import {
   getAvailableOrders, 
   getManufacturerOrders, 
   submitOrderResponse,
+  updateOrderResponse,
   getStatusText,
   getStatusStyles,
   PRODUCTION_STATUSES,
@@ -439,7 +440,14 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
    * Получить существующий отклик производителя на заказ
    */
   const getExistingResponse = (order) => {
-    return order.responses?.find(r => r.manufacturerId === currentUser?.uid);
+    if (!order.responses || !currentUser?.id) return null;
+    // Проверяем по manufacturer_id или manufacturerId (поддержка обоих форматов)
+    return order.responses.find(r => 
+      r.manufacturer_id === currentUser.id || 
+      r.manufacturerId === currentUser.id ||
+      r.manufacturer_id === currentUser.uid ||
+      r.manufacturerId === currentUser.uid
+    );
   };
 
   return (
@@ -1198,45 +1206,22 @@ const ResponseModal = ({ order, currentUser, existingResponse, onClose, onSucces
     try {
       setLoading(true);
 
-      if (isEditing) {
-        // Редактируем существующий отклик
-        // Используем уникальный ID отклика для точного поиска
-        // TODO: implement with API
-        
-        // Валидация числового ввода (поддержка дробных цен)
-        const parsedPrice = parseFloat(formData.proposedPrice);
+      if (isEditing && existingResponse?.id) {
+        // Редактируем существующий отклик через API
+        // Валидация числового ввода
+        const parsedPrice = parseInt(formData.proposedPrice, 10);
         if (isNaN(parsedPrice) || parsedPrice <= 0) {
           setError('Цена должна быть положительным числом');
           setLoading(false);
           return;
         }
         
-        const orderRef = doc(db, 'orders', order.id);
-        const orderDoc = await getDoc(orderRef);
-        
-        if (orderDoc.exists()) {
-          const currentResponses = orderDoc.data().responses || [];
-          const updatedResponses = currentResponses.map(r => {
-            // Используем уникальный ID отклика для точного совпадения
-            if (r.id === existingResponse.id) {
-              // Обновляем только этот конкретный отклик, сохраняя все оригинальные метаданные
-              return {
-                ...r, // Сохраняем все оригинальные поля (submittedAt, manufacturerId, manufacturerName, company, id, status)
-                proposedPrice: parsedPrice,
-                proposedDeadline: formData.proposedDeadline,
-                message: formData.message, // Сохраняем в поле message
-                comments: formData.message, // Также сохраняем в comments для обратной совместимости
-                // Не обновляем updatedAt здесь, чтобы избежать проблем с типами
-              };
-            }
-            return r;
-          });
-          
-          await updateDoc(orderRef, { 
-            responses: updatedResponses,
-            updatedAt: serverTimestamp() // Обновляем метку времени на уровне документа
-          });
-        }
+        // Обновляем отклик через API
+        await updateOrderResponse(order.id, existingResponse.id, {
+          proposedPrice: parsedPrice,
+          proposedDeadline: formData.proposedDeadline,
+          message: formData.message || ''
+        });
       } else {
         // Валидация числового ввода (поддержка дробных цен)
         const parsedPrice = parseInt(formData.proposedPrice, 10);
