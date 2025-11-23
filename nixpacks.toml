@@ -8,5 +8,5 @@ cmds = ["npm ci"]
 cmds = ["npm run build"]
 
 [start]
-cmd = "npm run serve"
+cmd = "npx serve -s build -l 3001"
 
