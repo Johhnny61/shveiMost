@@ -310,7 +310,7 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
 
   // Если выбран заказ - показываем детальный просмотр
   if (selectedOrder) {
-    return <OrderDetail order={selectedOrder} onBack={() => setSelectedOrder(null)} onOpenChat={onOpenChat} onEditOrder={onEditOrder} onViewResponses={onViewResponses} onRefresh={onRefresh} />;
+    return <OrderDetail order={selectedOrder} onBack={() => setSelectedOrder(null)} onOpenChat={onOpenChat} onEditOrder={onEditOrder} onViewResponses={onViewResponses} onRefresh={onRefresh} loadingResponses={loadingResponses} />;
   }
 
   return (
@@ -374,7 +374,7 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
 /**
  * Компонент детального просмотра заказа
  */
-const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, onRefresh }) => {
+const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, onRefresh, loadingResponses = false }) => {
   const { currentUser } = useAuth();
   const { showSuccess, showError, showConfirm } = useDialog();
   const [isConfirming, setIsConfirming] = useState(false);
@@ -517,8 +517,9 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
                   // Формируем полный URL, если это относительный путь
                   let imageUrl = img.trim();
                   if (imageUrl && !imageUrl.startsWith('http') && !imageUrl.startsWith('data:')) {
-                    // Если это относительный путь, добавляем базовый URL API
-                    const baseUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+                    // Если это относительный путь, добавляем базовый URL API (без /api)
+                    const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
+                    const baseUrl = apiUrl.replace('/api', ''); // Убираем /api для статических файлов
                     imageUrl = imageUrl.startsWith('/') ? `${baseUrl}${imageUrl}` : `${baseUrl}/${imageUrl}`;
                   }
                   return (

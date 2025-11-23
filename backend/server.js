@@ -44,6 +44,11 @@ const __dirname = path.dirname(__filename);
 
 // Создание Express приложения
 const app = express();
+
+// Включаем trust proxy для работы за прокси (Railway, nginx и т.д.)
+// Это необходимо для правильной работы rate limiting и получения реального IP
+app.set('trust proxy', true);
+
 const server = createServer(app);
 const io = new SocketIOServer(server, {
   cors: {

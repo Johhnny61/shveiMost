@@ -348,8 +348,9 @@ const OrderPage = () => {
                   // Формируем полный URL, если это относительный путь
                   let imageUrl = img;
                   if (img && !img.startsWith('http') && !img.startsWith('data:')) {
-                    // Если это относительный путь, добавляем базовый URL API
-                    const baseUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+                    // Если это относительный путь, добавляем базовый URL API (без /api)
+                    const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
+                    const baseUrl = apiUrl.replace('/api', ''); // Убираем /api для статических файлов
                     imageUrl = img.startsWith('/') ? `${baseUrl}${img}` : `${baseUrl}/${img}`;
                   }
                   return (
