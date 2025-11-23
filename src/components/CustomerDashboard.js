@@ -280,7 +280,7 @@ const CustomerDashboard = () => {
  * @param {Function} onOpenChat - Функция открытия чата
  */
 const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onViewResponses, onCreateOrder }) => {
-  const [selectedOrder, setSelectedOrder] = useState(null);
+  const navigate = useNavigate();
 
   if (loading) {
     return (
@@ -308,11 +308,6 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
     );
   }
 
-  // Если выбран заказ - показываем детальный просмотр
-  if (selectedOrder) {
-    return <OrderDetail order={selectedOrder} onBack={() => setSelectedOrder(null)} onOpenChat={onOpenChat} onEditOrder={onEditOrder} onViewResponses={onViewResponses} onRefresh={onRefresh} loadingResponses={loadingResponses} />;
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center">
@@ -330,7 +325,7 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
           <div 
             key={order.id} 
             className="card hover:shadow-md transition duration-200 cursor-pointer"
-            onClick={() => setSelectedOrder(order)}
+            onClick={() => navigate(`/order/${order.id}`)}
           >
             <div className="flex items-center justify-between">
               <div className="flex-1 min-w-0">

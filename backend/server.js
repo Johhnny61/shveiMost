@@ -47,7 +47,8 @@ const app = express();
 
 // Включаем trust proxy для работы за прокси (Railway, nginx и т.д.)
 // Это необходимо для правильной работы rate limiting и получения реального IP
-app.set('trust proxy', true);
+// Используем число 1 для Railway (один прокси-сервер), что безопаснее чем true
+app.set('trust proxy', 1);
 
 const server = createServer(app);
 const io = new SocketIOServer(server, {
@@ -75,6 +76,7 @@ app.use(cors({
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 минут
   max: 1000, // максимум 1000 запросов с одного IP за 15 минут
+  trustProxy: true, // Доверять заголовкам прокси для правильной идентификации IP
   message: {
     error: 'Слишком много запросов с вашего IP, попробуйте позже.'
   }

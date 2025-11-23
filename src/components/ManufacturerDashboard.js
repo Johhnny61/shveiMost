@@ -14,6 +14,7 @@ import {
 import { getMyPaymentRequests } from '../services/userService';
 import { getMyVerificationRequest } from '../services/userService';
 import { useDialog } from '../contexts/DialogContext';
+import { useNavigate } from 'react-router-dom';
 import SubscriptionPayment from './SubscriptionPayment';
 import VerificationForm from './VerificationForm';
 import ChatModal from './ChatModal';
@@ -398,6 +399,8 @@ const ManufacturerDashboard = () => {
  * @param {Object} currentUser - Текущий пользователь
  */
 const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
+  const navigate = useNavigate();
+  
   if (!canAccess) {
     return (
       <div className="text-center py-12">
@@ -468,7 +471,7 @@ const OrdersFeed = ({ canAccess, orders, loading, onRefresh, currentUser }) => {
           return (
             <div 
               key={order.id}
-              onClick={() => window.location.href = `/order/${order.id}`}
+              onClick={() => navigate(`/order/${order.id}`)}
               className="card border-l-4 border-l-blue-500 cursor-pointer hover:shadow-lg transition-shadow duration-200"
             >
               <div className="flex items-center justify-between gap-4">
@@ -625,6 +628,7 @@ const ProductionStatusManager = ({ order, currentUser, onUpdate }) => {
 
 const MyOrders = ({ canAccess, orders, loading, onRefresh, onOpenChat }) => {
   const { currentUser } = useAuth();
+  const navigate = useNavigate();
   
   if (!canAccess) {
     return (
@@ -680,7 +684,7 @@ const MyOrders = ({ canAccess, orders, loading, onRefresh, onOpenChat }) => {
         {orders.map((order) => (
           <div 
             key={order.id}
-            onClick={() => window.location.href = `/order/${order.id}`}
+            onClick={() => navigate(`/order/${order.id}`)}
             className="card border-l-4 border-l-green-500 cursor-pointer hover:shadow-lg transition-shadow duration-200"
           >
             <div className="flex items-center justify-between gap-4">
