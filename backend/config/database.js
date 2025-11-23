@@ -18,6 +18,14 @@ const { Pool } = pg;
 // Railway использует DATABASE_URL, но также поддерживаем DATABASE_PUBLIC_URL для обратной совместимости
 const connectionString = process.env.DATABASE_URL || process.env.DATABASE_PUBLIC_URL;
 
+// Проверка наличия строки подключения
+if (!connectionString) {
+  console.error('❌ Ошибка: DATABASE_URL или DATABASE_PUBLIC_URL не установлены в переменных окружения!');
+  console.error('💡 Для Railway: убедитесь, что база данных PostgreSQL добавлена в проект и переменная DATABASE_URL установлена автоматически');
+  console.error('💡 Для локальной разработки: добавьте DATABASE_PUBLIC_URL в .env файл');
+  throw new Error('Database connection string is not configured');
+}
+
 const pool = new Pool({
   connectionString: connectionString,
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,

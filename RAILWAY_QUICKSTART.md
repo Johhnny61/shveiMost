@@ -45,7 +45,14 @@ CORS_ORIGIN=https://ваш-frontend.railway.app
 node -e "console.log('JWT_SECRET=' + require('crypto').randomBytes(64).toString('hex')); console.log('JWT_REFRESH_SECRET=' + require('crypto').randomBytes(64).toString('hex'))"
 ```
 
-**Примечание:** `DATABASE_URL` Railway добавит автоматически при создании базы данных.
+**⚠️ ВАЖНО:** `DATABASE_URL` Railway НЕ добавляет автоматически в backend сервис!
+
+После создания базы данных PostgreSQL:
+1. В настройках backend сервиса → **"Variables"**
+2. Нажмите **"+ New Variable"**
+3. **Name**: `DATABASE_URL`
+4. **Value**: `${{Postgres.DATABASE_URL}}` (или имя вашей базы данных, если отличается)
+5. Сохраните и пересоберите проект
 
 ## Шаг 6: Генерация домена
 

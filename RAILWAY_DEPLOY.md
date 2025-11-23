@@ -56,11 +56,11 @@ PORT=3001
 FRONTEND_URL=https://ваш-frontend-domain.railway.app
 
 # База данных PostgreSQL 
-# Railway автоматически создаст DATABASE_URL, код поддерживает оба варианта
-# Можно использовать либо DATABASE_URL, либо DATABASE_PUBLIC_URL
+# ⚠️ ВАЖНО: Railway НЕ передает DATABASE_URL автоматически в backend сервис!
+# Нужно добавить вручную в переменные окружения backend сервиса:
 DATABASE_URL=${{Postgres.DATABASE_URL}}
-# Или если используете DATABASE_PUBLIC_URL:
-# DATABASE_PUBLIC_URL=${{Postgres.DATABASE_URL}}
+# Или используйте имя вашей базы данных, если оно отличается:
+# DATABASE_URL=${{ИмяВашейБазыДанных.DATABASE_URL}}
 
 # JWT секретные ключи (ОБЯЗАТЕЛЬНО сгенерируйте новые!)
 JWT_SECRET=ваш_сгенерированный_секрет_основной
@@ -90,17 +90,19 @@ const PORT = process.env.PORT || 5000;
 
 ### 6. Деплой Frontend (опционально)
 
-Если хотите деплоить frontend отдельно:
+⚠️ **ВАЖНО:** Frontend и Backend должны быть **разными сервисами** в Railway!
 
-1. Создайте новый сервис в Railway
-2. Выберите **"Static Site"** или **"Nixpacks"**
-3. Установите **Root Directory** в корень проекта
+**Подробная инструкция:** См. [RAILWAY_FRONTEND_DEPLOY.md](./RAILWAY_FRONTEND_DEPLOY.md)
+
+**Кратко:**
+1. Создайте **новый сервис** в том же проекте Railway
+2. Подключите тот же GitHub репозиторий
+3. **Root Directory**: оставьте пустым (корень проекта)
 4. **Build Command**: `npm run build`
-5. **Start Command**: `npx serve -s build -l 3000`
-6. Добавьте переменную окружения:
-   ```env
-   REACT_APP_API_URL=https://ваш-backend-domain.railway.app
-   ```
+5. **Start Command**: `npx serve -s build -l $PORT`
+6. Добавьте переменную: `REACT_APP_API_URL=https://ваш-backend-domain.railway.app`
+
+**⚠️ Проблема:** Если frontend пытается запустить backend, удалите `railway.json` и `nixpacks.toml` из корня проекта или используйте настройки в Railway Dashboard.
 
 ### 7. Настройка домена
 
