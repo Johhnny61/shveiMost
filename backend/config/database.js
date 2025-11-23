@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS users (
     last_login_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_by UUID REFERENCES users(id)
+    updated_by UUID REFERENCES users(id),
+    customer_data JSONB -- Дополнительные данные для заказчиков (monthlyRevenue, sellingCategories, marketplaceLink)
 );
 
 -- Таблица заказов (аналог коллекции orders)
@@ -155,6 +156,8 @@ CREATE TABLE IF NOT EXISTS verification_requests (
     company VARCHAR(255),
     address TEXT,
     description TEXT,
+    employees VARCHAR(255), -- Количество работников
+    experience VARCHAR(255), -- Опыт работы
     
     -- Документы (JSON с URL и именами файлов)
     documents JSONB,
@@ -256,6 +259,62 @@ CREATE TRIGGER update_orders_updated_at BEFORE UPDATE ON orders
  * Инициализация базы данных
  * Создает таблицы если их нет
  */
+/**
+ * Миграции для добавления новых полей в существующие таблицы
+ */
+const runMigrations = async () => {
+  try {
+    // Добавляем поля employees и experience в verification_requests, если их нет
+    const checkColumns = await pool.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name = 'verification_requests' 
+      AND column_name IN ('employees', 'experience')
+    `);
+    
+    const existingColumns = checkColumns.rows.map(row => row.column_name);
+    
+    if (!existingColumns.includes('employees')) {
+      await pool.query(`
+        ALTER TABLE verification_requests 
+        ADD COLUMN IF NOT EXISTS employees VARCHAR(255)
+      `);
+      console.log('✅ Добавлено поле employees в verification_requests');
+    }
+    
+    if (!existingColumns.includes('experience')) {
+      await pool.query(`
+        ALTER TABLE verification_requests 
+        ADD COLUMN IF NOT EXISTS experience VARCHAR(255)
+      `);
+      console.log('✅ Добавлено поле experience в verification_requests');
+    }
+
+    // Проверяем наличие поля customer_data в таблице users
+    const checkCustomerData = await pool.query(`
+      SELECT column_name 
+      FROM information_schema.columns 
+      WHERE table_name = 'users' 
+      AND column_name = 'customer_data'
+    `);
+    
+    if (checkCustomerData.rows.length === 0) {
+      await pool.query(`
+        ALTER TABLE users 
+        ADD COLUMN customer_data JSONB
+      `);
+      console.log('✅ Добавлено поле customer_data в users');
+    }
+  } catch (error) {
+    console.error('⚠️ Ошибка выполнения миграций:', error);
+    // Не прерываем выполнение, если миграции не удались
+  }
+};
+
+/**
+ * Инициализация базы данных
+ * Создает таблицы если их нет
+ */
 export const initDatabase = async () => {
   try {
     console.log('📊 Создание таблиц базы данных...');
@@ -263,6 +322,9 @@ export const initDatabase = async () => {
     await pool.query(createTablesSQL);
     
     console.log('✅ Таблицы созданы успешно');
+    
+    // Выполняем миграции для существующих таблиц
+    await runMigrations();
     
     // Создаем админа по умолчанию если его нет
     await createDefaultAdmin();
@@ -318,14 +380,13 @@ export const getPool = () => pool;
  * @returns {Promise} Результат запроса
  */
 export const query = async (text, params = []) => {
-  const start = Date.now();
   try {
     const res = await pool.query(text, params);
-    const duration = Date.now() - start;
-    console.log('🔍 Executed query', { text: text.substring(0, 100), duration, rows: res.rowCount });
     return res;
   } catch (error) {
     console.error('❌ Query error:', error);
+    console.error('❌ Query text:', text.substring(0, 200));
+    console.error('❌ Query params:', params);
     throw error;
   }
 };

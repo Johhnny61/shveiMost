@@ -10,6 +10,8 @@ import {
   getProductionStatusText,
   updateProductionStatus
 } from '../services/orderService';
+import { getMyPaymentRequests } from '../services/userService';
+import { getMyVerificationRequest } from '../services/userService';
 import { useDialog } from '../contexts/DialogContext';
 import SubscriptionPayment from './SubscriptionPayment';
 import VerificationForm from './VerificationForm';
@@ -37,12 +39,43 @@ const ManufacturerDashboard = () => {
   const [showVerificationForm, setShowVerificationForm] = useState(false);
   const [responseModal, setResponseModal] = useState({ isOpen: false, order: null });
   const [profileSection, setProfileSection] = useState('info');
+  const [hasPendingPayment, setHasPendingPayment] = useState(false);
+  const [hasPendingVerification, setHasPendingVerification] = useState(false);
   
   // Проверяем статус верификации и подписки
   const isVerified = currentUser?.verified || currentUser?.isVerified || currentUser?.role?.includes('tester');
   // Для проверки собственного статуса не передаем userId (используется маршрут без параметра)
   const hasActiveSubscription = currentUser?.has_active_subscription || currentUser?.hasActiveSubscription || false;
   const canAccessOrders = isVerified && hasActiveSubscription;
+
+  // Проверяем наличие pending заявок
+  useEffect(() => {
+    const checkPendingRequests = async () => {
+      try {
+        // Проверяем pending заявку на оплату
+        const paymentRequests = await getMyPaymentRequests();
+        const pendingPayment = paymentRequests?.find(req => req.status === 'pending');
+        setHasPendingPayment(!!pendingPayment);
+
+        // Проверяем pending заявку на верификацию
+        const verificationRequest = await getMyVerificationRequest();
+        if (verificationRequest && verificationRequest.status === 'pending') {
+          setHasPendingVerification(true);
+        } else {
+          setHasPendingVerification(false);
+        }
+      } catch (error) {
+        console.error('Ошибка проверки pending заявок:', error);
+      }
+    };
+
+    if (currentUser?.id) {
+      checkPendingRequests();
+      // Перепроверяем каждые 5 секунд, чтобы обновить статус после отправки заявки
+      const interval = setInterval(checkPendingRequests, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [currentUser?.id]);
 
   // Загружаем заказы при изменении доступа или активной вкладки
   useEffect(() => {
@@ -80,7 +113,14 @@ const ManufacturerDashboard = () => {
     try {
       setLoadingOrders(true);
       const orders = await getManufacturerOrders(); // JWT токен автоматически передается
-      setMyOrders(orders);
+      
+      // Дополнительная фильтрация на фронтенде на случай, если бэкенд не применил фильтры
+      const filteredOrders = orders.filter(order => {
+        const isMyOrder = order.selected_manufacturer_id === currentUser.id;
+        const isNotOpen = order.status !== 'open';
+        return isMyOrder && isNotOpen;
+      });
+      setMyOrders(filteredOrders);
     } catch (error) {
       console.error('Ошибка загрузки моих заказов:', error);
     } finally {
@@ -109,19 +149,28 @@ const ManufacturerDashboard = () => {
 
       {/* Status Alerts */}
       {!isVerified && (
-        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
+        <div className={`${hasPendingVerification ? 'bg-orange-50 border-orange-200' : 'bg-yellow-50 border-yellow-200'} border rounded-lg p-4 mb-6`}>
           <div className="flex items-center">
-            <div className="text-yellow-600 text-xl mr-3">⚠️</div>
+            <div className={`${hasPendingVerification ? 'text-orange-600' : 'text-yellow-600'} text-xl mr-3`}>
+              {hasPendingVerification ? '⏳' : '⚠️'}
+            </div>
             <div>
-              <h3 className="text-lg font-medium text-yellow-800">Требуется верификация</h3>
-              <p className="text-yellow-700 mt-1">
-                Для доступа к заказам необходимо пройти верификацию. 
-                <button 
-                  onClick={() => setShowVerificationForm(true)}
-                  className="text-yellow-800 underline ml-1 font-medium"
-                >
-                  Подать заявку на верификацию
-                </button>
+              <h3 className={`text-lg font-medium ${hasPendingVerification ? 'text-orange-800' : 'text-yellow-800'}`}>
+                {hasPendingVerification ? 'Ожидает подтверждения Администратором' : 'Требуется верификация'}
+              </h3>
+              <p className={`${hasPendingVerification ? 'text-orange-700' : 'text-yellow-700'} mt-1`}>
+                {hasPendingVerification 
+                  ? 'Ваша заявка на верификацию находится на рассмотрении. Ожидайте подтверждения администратора.'
+                  : 'Для доступа к заказам необходимо пройти верификацию. '
+                }
+                {!hasPendingVerification && (
+                  <button 
+                    onClick={() => setShowVerificationForm(true)}
+                    className="text-yellow-800 underline ml-1 font-medium"
+                  >
+                    Подать заявку на верификацию
+                  </button>
+                )}
               </p>
             </div>
           </div>
@@ -129,23 +178,32 @@ const ManufacturerDashboard = () => {
       )}
 
       {isVerified && !hasActiveSubscription && (
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
+        <div className={`${hasPendingPayment ? 'bg-orange-50 border-orange-200' : 'bg-blue-50 border-blue-200'} border rounded-lg p-4 mb-6`}>
           <div className="flex items-center justify-between">
             <div className="flex items-center">
-              <div className="text-blue-600 text-xl mr-3">💳</div>
+              <div className={`${hasPendingPayment ? 'text-orange-600' : 'text-blue-600'} text-xl mr-3`}>
+                {hasPendingPayment ? '⏳' : '💳'}
+              </div>
               <div>
-                <h3 className="text-lg font-medium text-blue-800">Требуется оплата подписки</h3>
-                <p className="text-blue-700 mt-1">
-                  Для доступа к заказам необходимо оплатить подписку
+                <h3 className={`text-lg font-medium ${hasPendingPayment ? 'text-orange-800' : 'text-blue-800'}`}>
+                  {hasPendingPayment ? 'Ожидает подтверждения Администратором' : 'Требуется оплата подписки'}
+                </h3>
+                <p className={`${hasPendingPayment ? 'text-orange-700' : 'text-blue-700'} mt-1`}>
+                  {hasPendingPayment 
+                    ? 'Ваша заявка на оплату подписки находится на рассмотрении. Ожидайте подтверждения администратора.'
+                    : 'Для доступа к заказам необходимо оплатить подписку'
+                  }
                 </p>
               </div>
             </div>
-            <button 
-              onClick={() => setShowPaymentModal(true)}
-              className="btn-primary whitespace-nowrap"
-            >
-              💳 Оплатить подписку
-            </button>
+            {!hasPendingPayment && (
+              <button 
+                onClick={() => setShowPaymentModal(true)}
+                className="btn-primary whitespace-nowrap"
+              >
+                💳 Оплатить подписку
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -305,6 +363,7 @@ const ManufacturerDashboard = () => {
           onClose={() => setShowVerificationForm(false)}
           onSuccess={() => {
             setShowVerificationForm(false);
+            setHasPendingVerification(true); // Обновляем статус pending заявки
             setSuccessMessage('Заявка на верификацию отправлена! Она будет рассмотрена в течение 24-48 часов.');
             setTimeout(() => setSuccessMessage(''), 5000);
           }}
@@ -317,6 +376,7 @@ const ManufacturerDashboard = () => {
           onClose={() => setShowPaymentModal(false)}
           onSuccess={() => {
             setShowPaymentModal(false);
+            setHasPendingPayment(true); // Обновляем статус pending заявки
             setSuccessMessage('Заявка на оплату подписки отправлена! Она будет рассмотрена администратором.');
             setTimeout(() => setSuccessMessage(''), 5000);
           }}
@@ -763,6 +823,31 @@ const Profile = () => {
 const SubscriptionTab = ({ setShowVerificationForm }) => {
   const { currentUser } = useAuth();
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [hasPendingPayment, setHasPendingPayment] = useState(false);
+  const [loading, setLoading] = useState(true);
+  
+  // Проверяем наличие pending заявки на оплату
+  useEffect(() => {
+    const checkPendingPayment = async () => {
+      try {
+        const paymentRequests = await getMyPaymentRequests();
+        const pendingPayment = paymentRequests?.find(req => req.status === 'pending');
+        setHasPendingPayment(!!pendingPayment);
+      } catch (error) {
+        console.error('Ошибка проверки заявки на оплату:', error);
+        setHasPendingPayment(false);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    if (currentUser?.id) {
+      checkPendingPayment();
+      // Перепроверяем каждые 5 секунд, чтобы обновить статус после отправки заявки
+      const interval = setInterval(checkPendingPayment, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [currentUser?.id]);
   
   // Используем данные о подписке из currentUser (уже загружены при входе)
   const hasActiveSubscription = currentUser?.has_active_subscription || currentUser?.hasActiveSubscription || false;
@@ -835,6 +920,7 @@ const SubscriptionTab = ({ setShowVerificationForm }) => {
             onClose={() => setShowPaymentModal(false)}
             onSuccess={() => {
               setShowPaymentModal(false);
+              setHasPendingPayment(true); // Обновляем статус pending заявки
               alert('Заявка на продление отправлена!');
             }}
           />
@@ -844,6 +930,20 @@ const SubscriptionTab = ({ setShowVerificationForm }) => {
   }
 
   // Подписка неактивна
+  if (hasPendingPayment) {
+    return (
+      <div className="card max-w-2xl">
+        <div className="text-center py-8">
+          <div className="text-6xl mb-4">⏳</div>
+          <h3 className="text-xl font-semibold text-orange-800 mb-2">Ожидает подтверждения Администратором</h3>
+          <p className="text-orange-600 mb-6">
+            Ваша заявка на оплату подписки находится на рассмотрении. Ожидайте подтверждения администратора.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="card max-w-2xl">
       <div className="text-center py-8">
@@ -882,6 +982,7 @@ const SubscriptionTab = ({ setShowVerificationForm }) => {
           onClose={() => setShowPaymentModal(false)}
           onSuccess={() => {
             setShowPaymentModal(false);
+            setHasPendingPayment(true); // Обновляем статус pending заявки
             alert('Заявка на оплату отправлена!');
           }}
         />
@@ -892,6 +993,34 @@ const SubscriptionTab = ({ setShowVerificationForm }) => {
 
 const Verification = ({ setShowVerificationForm }) => {
   const { currentUser } = useAuth();
+  const [hasPendingVerification, setHasPendingVerification] = useState(false);
+  const [loading, setLoading] = useState(true);
+  
+  // Проверяем наличие pending заявки на верификацию
+  useEffect(() => {
+    const checkPendingVerification = async () => {
+      try {
+        const verificationRequest = await getMyVerificationRequest();
+        if (verificationRequest && verificationRequest.status === 'pending') {
+          setHasPendingVerification(true);
+        } else {
+          setHasPendingVerification(false);
+        }
+      } catch (error) {
+        console.error('Ошибка проверки заявки на верификацию:', error);
+        setHasPendingVerification(false);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    if (currentUser?.id) {
+      checkPendingVerification();
+      // Перепроверяем каждые 5 секунд, чтобы обновить статус после отправки заявки
+      const interval = setInterval(checkPendingVerification, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [currentUser?.id]);
   
   // Проверяем статус верификации из профиля пользователя
   const isVerified = currentUser?.verified || currentUser?.isVerified;
@@ -935,11 +1064,11 @@ const Verification = ({ setShowVerificationForm }) => {
     <div className="card max-w-2xl">
       <h3 className="text-xl font-semibold text-gray-900 mb-6">Верификация производителя</h3>
       
-      {verificationStatus === 'pending' ? (
+      {hasPendingVerification || verificationStatus === 'pending' ? (
         <div className="text-center py-8">
           <div className="text-6xl mb-4">⏳</div>
-          <h3 className="text-xl font-semibold text-yellow-800 mb-2">Заявка на рассмотрении</h3>
-          <p className="text-yellow-600">
+          <h3 className="text-xl font-semibold text-orange-800 mb-2">Ожидает подтверждения Администратором</h3>
+          <p className="text-orange-600">
             Ваши документы проверяются администратором. Ожидайте результата в течение 24-48 часов.
           </p>
         </div>

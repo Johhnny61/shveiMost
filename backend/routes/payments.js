@@ -29,7 +29,11 @@ router.post('/request', manufacturerOnly, [
     .isIn(['month', 'year'])
     .withMessage('Период должен быть month или year'),
   body('receiptUrl')
-    .isURL()
+    .isURL({ 
+      require_protocol: true,
+      require_tld: false, // Разрешаем localhost
+      allow_protocol_relative_urls: false
+    })
     .withMessage('Некорректный URL чека'),
   body('receiptFileName')
     .optional()
@@ -38,6 +42,7 @@ router.post('/request', manufacturerOnly, [
 ], catchAsync(async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    console.error('❌ Ошибки валидации заявки на оплату:', errors.array());
     return res.status(400).json({
       error: 'Ошибка валидации данных',
       details: errors.array()

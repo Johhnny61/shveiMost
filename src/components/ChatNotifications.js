@@ -22,7 +22,7 @@ const ChatNotifications = ({ className = '' }) => {
       } catch (error) {
         console.error('❌ Ошибка получения непрочитанных сообщений:', error);
         setUnreadCount(0);
-      }
+        }
     };
 
     // Получаем количество при загрузке

@@ -64,6 +64,28 @@ npm start
 
 Сервер будет доступен по адресу: **http://localhost:3001**
 
+### 6. 🌐 Запуск с ngrok (публичный доступ)
+
+Для создания публичного URL к локальному серверу используйте ngrok:
+
+```bash
+# Запуск только ngrok туннеля (сервер должен быть запущен отдельно)
+npm run ngrok
+
+# Запуск сервера и ngrok одновременно
+npm run dev:ngrok
+```
+
+**Для стабильных URL (опционально):**
+1. Зарегистрируйтесь на [ngrok.com](https://ngrok.com)
+2. Получите авторизационный токен
+3. Добавьте в `.env` файл:
+```env
+NGROK_AUTH_TOKEN=ваш_токен_ngrok
+```
+
+После запуска ngrok вы получите публичный URL вида: `https://xxxx-xx-xx-xx-xx.ngrok-free.app`
+
 ## 📋 API Endpoints
 
 ### Проверка здоровья
@@ -149,6 +171,12 @@ npm run dev
 # Запуск продакшн сервера
 npm start
 
+# Запуск ngrok туннеля (сервер должен быть запущен)
+npm run ngrok
+
+# Запуск сервера и ngrok одновременно
+npm run dev:ngrok
+
 # Установка зависимостей
 npm install
 ```
@@ -165,6 +193,7 @@ npm install
 | `JWT_EXPIRES_IN` | Время жизни JWT | `24h` |
 | `FRONTEND_URL` | URL фронтенда | `http://localhost:3000` |
 | `CORS_ORIGIN` | Разрешенные домены CORS | `http://localhost:3000` |
+| `NGROK_AUTH_TOKEN` | Токен ngrok (опционально) | Токен с ngrok.com |
 
 ## 🚨 Troubleshooting
 

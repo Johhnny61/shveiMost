@@ -19,6 +19,191 @@ import { io } from '../server.js';
 const router = express.Router();
 
 /**
+ * GET /api/messages/chats
+ * Получение списка чатов пользователя
+ * ВАЖНО: Этот маршрут должен быть ПЕРЕД /:orderId, иначе /chats будет перехвачен как orderId
+ */
+router.get('/chats', catchAsync(async (req, res) => {
+  const userId = req.user.id;
+  const userRole = req.user.role;
+
+  try {
+    let chatsQuery;
+    let params;
+
+    if (userRole === 'admin') {
+      // Админ видит все чаты (заказы и direct чаты)
+      chatsQuery = `
+        WITH latest_messages AS (
+          SELECT DISTINCT ON (m.order_id)
+            m.order_id,
+            m.message as last_message,
+            m.timestamp as last_message_at,
+            m.sender_id as last_sender_id,
+            m.sender_name as last_sender_name,
+            m.sender_role as last_sender_role,
+            m.message_type as last_message_type
+          FROM messages m
+          WHERE m.order_id LIKE 'direct_%' OR EXISTS (
+            SELECT 1 FROM orders o WHERE o.id::text = m.order_id
+          )
+          ORDER BY m.order_id, m.timestamp DESC NULLS LAST
+        )
+        SELECT 
+          lm.*,
+          CASE 
+            WHEN lm.order_id LIKE 'direct_admin_%' THEN 
+              (SELECT u.name FROM users u WHERE u.id::text = REPLACE(lm.order_id, 'direct_admin_', ''))
+            WHEN lm.order_id LIKE 'direct_%' THEN 
+              (SELECT u.name FROM users u WHERE u.id::text = REPLACE(lm.order_id, 'direct_', ''))
+            ELSE 
+              (SELECT u.name FROM users u 
+               JOIN orders o ON o.id::text = lm.order_id 
+               WHERE u.id::text = CASE 
+                 WHEN o.customer_id::text = $1::text THEN o.selected_manufacturer_id::text
+                 ELSE o.customer_id::text
+               END)
+          END as chat_partner_name,
+          CASE 
+            WHEN lm.order_id LIKE 'direct_%' THEN true
+            ELSE false
+          END as is_direct,
+          (
+            SELECT COUNT(*)::int 
+            FROM messages m2 
+            WHERE m2.order_id = lm.order_id 
+            AND m2.sender_id::text != $1::text 
+            AND m2.is_read = false
+          ) as unread_count
+        FROM latest_messages lm
+        ORDER BY lm.last_message_at DESC
+      `;
+      params = [userId];
+    } else {
+      // Обычные пользователи видят только свои чаты
+      chatsQuery = `
+        WITH latest_messages AS (
+          SELECT DISTINCT ON (m.order_id)
+            m.order_id,
+            m.message as last_message,
+            m.timestamp as last_message_at,
+            m.sender_id as last_sender_id,
+            m.sender_name as last_sender_name,
+            m.sender_role as last_sender_role,
+            m.message_type as last_message_type
+          FROM messages m
+          WHERE (
+            m.order_id LIKE 'direct_admin_%' 
+            OR m.order_id = 'direct_' || $1::text
+            OR EXISTS (
+              SELECT 1 FROM orders o 
+              WHERE o.id::text = m.order_id 
+              AND (o.customer_id::text = $1::text OR o.selected_manufacturer_id::text = $1::text)
+            )
+          )
+          AND m.message IS NOT NULL
+          ORDER BY m.order_id, m.timestamp DESC NULLS LAST
+        )
+        SELECT 
+          lm.*,
+          CASE 
+            WHEN lm.order_id LIKE 'direct_admin_%' THEN 'Администратор'
+            WHEN lm.order_id LIKE 'direct_%' THEN 
+              (SELECT u.name FROM users u WHERE u.id::text = REPLACE(lm.order_id, 'direct_', ''))
+            ELSE 
+              (SELECT u.name FROM users u 
+               JOIN orders o ON o.id::text = lm.order_id 
+               WHERE u.id::text = CASE 
+                 WHEN o.customer_id::text = $1::text THEN o.selected_manufacturer_id::text
+                 ELSE o.customer_id::text
+               END)
+          END as chat_partner_name,
+          CASE 
+            WHEN lm.order_id LIKE 'direct_%' THEN true
+            ELSE false
+          END as is_direct,
+          (
+            SELECT COUNT(*)::int 
+            FROM messages m2 
+            WHERE m2.order_id = lm.order_id 
+            AND m2.sender_id::text != $1::text 
+            AND m2.is_read = false
+          ) as unread_count
+        FROM latest_messages lm
+        ORDER BY lm.last_message_at DESC
+      `;
+      params = [userId];
+    }
+
+    const result = await query(chatsQuery, params);
+
+    let chats = result.rows
+      .filter(row => row.last_message_at !== null) // Фильтруем пустые чаты
+      .map(row => ({
+        id: row.order_id,
+        orderId: row.order_id,
+        isDirect: row.is_direct || false,
+        chatPartnerName: (row.chat_partner_name || 'Неизвестный').trim(),
+        lastMessage: row.last_message || '',
+        lastMessageAt: row.last_message_at || null,
+        lastSenderId: row.last_sender_id || null,
+        lastSenderName: row.last_sender_name || '',
+        lastSenderRole: row.last_sender_role || '',
+        lastMessageType: row.last_message_type || 'text',
+        unreadCount: row.unread_count || 0
+      }));
+
+    // Для обычных пользователей: объединяем direct_admin_ и direct_ чаты
+    if (userRole !== 'admin') {
+      const chatMap = new Map();
+      chats.forEach(chat => {
+        // Нормализуем order_id для direct чатов с админом
+        let normalizedId = chat.orderId;
+        if (chat.orderId.startsWith('direct_admin_')) {
+          normalizedId = `direct_admin_${userId}`;
+        }
+        
+        // Если уже есть чат с таким нормализованным ID, выбираем тот, у которого есть сообщения
+        if (chatMap.has(normalizedId)) {
+          const existing = chatMap.get(normalizedId);
+          // Предпочитаем чат с более поздним сообщением
+          if (chat.lastMessageAt && (!existing.lastMessageAt || new Date(chat.lastMessageAt) > new Date(existing.lastMessageAt))) {
+            chatMap.set(normalizedId, { ...chat, id: normalizedId, orderId: normalizedId });
+          }
+        } else {
+          chatMap.set(normalizedId, { ...chat, id: normalizedId, orderId: normalizedId });
+        }
+      });
+      chats = Array.from(chatMap.values());
+    }
+
+    // Сортируем по времени последнего сообщения (новые сверху)
+    chats.sort((a, b) => {
+      if (!a.lastMessageAt && !b.lastMessageAt) return 0;
+      if (!a.lastMessageAt) return 1;
+      if (!b.lastMessageAt) return -1;
+      const timeA = new Date(a.lastMessageAt).getTime();
+      const timeB = new Date(b.lastMessageAt).getTime();
+      return timeB - timeA;
+    });
+
+    res.json(createSuccessResponse({
+      chats,
+      total: chats.length
+    }, 'Список чатов'));
+  } catch (error) {
+    console.error('❌ Ошибка получения списка чатов:', error);
+    console.error('❌ Детали ошибки:', {
+      message: error.message,
+      stack: error.stack,
+      userId,
+      userRole
+    });
+    throw new AppError(`Не удалось загрузить список чатов: ${error.message}`, 500);
+  }
+}));
+
+/**
  * GET /api/messages/:orderId
  * Получение сообщений чата заказа
  */
@@ -121,12 +306,36 @@ router.post('/:orderId', [
     .withMessage('Тип сообщения должен быть text, image или file'),
   body('fileUrl')
     .optional({ nullable: true, checkFalsy: true })
-    .isURL()
+    .isURL({ 
+      require_protocol: true,
+      require_tld: false, // Разрешаем localhost
+      allow_protocol_relative_urls: false
+    })
     .withMessage('Неверный URL файла'),
   body('imageUrl')
     .optional({ nullable: true, checkFalsy: true })
-    .isURL()
+    .isURL({ 
+      require_protocol: true,
+      require_tld: false, // Разрешаем localhost
+      allow_protocol_relative_urls: false
+    })
     .withMessage('Неверный URL изображения'),
+  body('imageFileName')
+    .optional({ nullable: true, checkFalsy: true })
+    .isLength({ max: 255 })
+    .withMessage('Имя файла изображения не должно превышать 255 символов'),
+  body('imageSize')
+    .optional({ nullable: true, checkFalsy: true })
+    .isInt({ min: 0 })
+    .withMessage('Размер изображения должен быть неотрицательным числом'),
+  body('fileName')
+    .optional({ nullable: true, checkFalsy: true })
+    .isLength({ max: 255 })
+    .withMessage('Имя файла не должно превышать 255 символов'),
+  body('fileSize')
+    .optional({ nullable: true, checkFalsy: true })
+    .isInt({ min: 0 })
+    .withMessage('Размер файла должен быть неотрицательным числом'),
   body('replyTo')
     .optional({ nullable: true, checkFalsy: true })
     .isUUID()
@@ -134,6 +343,16 @@ router.post('/:orderId', [
 ], catchAsync(async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    console.error('❌ Ошибки валидации сообщения:', errors.array());
+    console.error('📤 Полученные данные:', {
+      orderId: req.params.orderId,
+      message: req.body.message,
+      messageType: req.body.messageType,
+      imageUrl: req.body.imageUrl,
+      imageFileName: req.body.imageFileName,
+      imageSize: req.body.imageSize,
+      fileUrl: req.body.fileUrl
+    });
     return res.status(400).json({
       error: 'Ошибка валидации данных',
       details: errors.array()
@@ -153,6 +372,10 @@ router.post('/:orderId', [
     imageSize,
     replyTo
   } = req.body;
+
+  // Преобразуем размеры в числа, если они есть
+  const parsedImageSize = imageSize !== undefined && imageSize !== null ? parseInt(imageSize, 10) : null;
+  const parsedFileSize = fileSize !== undefined && fileSize !== null ? parseInt(fileSize, 10) : null;
 
   const userId = req.user.id;
   const userRole = req.user.role;
@@ -191,11 +414,11 @@ router.post('/:orderId', [
       messageType,
       fileUrl || null,
       fileName || null,
-      fileSize || null,
+      parsedFileSize,
       fileType || null,
       imageUrl || null,
       imageFileName || null,
-      imageSize || null,
+      parsedImageSize,
       replyTo || null
     ]);
 
@@ -457,10 +680,13 @@ router.get('/unread/count', catchAsync(async (req, res) => {
       WHERE m.sender_id != $1 AND m.is_read = false
       AND (
         -- Сообщения из заказов где пользователь участвует
-        EXISTS (
-          SELECT 1 FROM orders o 
-          WHERE o.id = m.order_id::uuid 
-          AND (o.customer_id = $1 OR o.selected_manufacturer_id = $1)
+        (
+          m.order_id NOT LIKE 'direct_%'
+          AND EXISTS (
+            SELECT 1 FROM orders o 
+            WHERE o.id::text = m.order_id 
+            AND (o.customer_id::text = $1::text OR o.selected_manufacturer_id::text = $1::text)
+          )
         )
         OR
         -- Прямые сообщения с админом

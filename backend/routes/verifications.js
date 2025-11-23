@@ -42,6 +42,14 @@ router.post('/request', manufacturerOnly, [
     .optional()
     .isLength({ max: 2000 })
     .withMessage('Описание не должно превышать 2000 символов'),
+  body('employees')
+    .optional()
+    .isLength({ max: 255 })
+    .withMessage('Количество работников не должно превышать 255 символов'),
+  body('experience')
+    .optional()
+    .isLength({ max: 255 })
+    .withMessage('Опыт работы не должен превышать 255 символов'),
   body('documents')
     .isObject()
     .withMessage('Документы должны быть объектом')
@@ -61,6 +69,8 @@ router.post('/request', manufacturerOnly, [
     company,
     address,
     description,
+    employees,
+    experience,
     documents
   } = req.body;
 
@@ -85,8 +95,8 @@ router.post('/request', manufacturerOnly, [
   const result = await query(`
     INSERT INTO verification_requests (
       user_id, manufacturer_name, email, phone, company, 
-      address, description, documents, status
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      address, description, employees, experience, documents, status
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
     RETURNING *
   `, [
     userId,
@@ -96,6 +106,8 @@ router.post('/request', manufacturerOnly, [
     company || null,
     address || null,
     description || null,
+    employees || null,
+    experience || null,
     JSON.stringify(documents),
     'pending'
   ]);
@@ -183,6 +195,8 @@ router.get('/requests', adminOnly, [
     company: request.company,
     address: request.address,
     description: request.description,
+    employees: request.employees,
+    experience: request.experience,
     documents: request.documents,
     status: request.status,
     submittedAt: request.submitted_at,
@@ -236,6 +250,8 @@ router.get('/my-request', manufacturerOnly, catchAsync(async (req, res) => {
     company: request.company,
     address: request.address,
     description: request.description,
+    employees: request.employees,
+    experience: request.experience,
     documents: request.documents,
     status: request.status,
     submittedAt: request.submitted_at,

@@ -7,10 +7,13 @@ import {
   sendFile, 
   subscribeToMessages, 
   markMessagesAsRead,
+  getMessages,
+  getChats,
   formatFileSize,
   getFileIcon
 } from '../services/chatService';
 import { getAllUsers } from '../services/userService';
+import { uploadImage, uploadChatFile } from '../services/uploadService';
 
 const MessengerPage = () => {
   const { currentUser, logout } = useAuth();
@@ -27,6 +30,11 @@ const MessengerPage = () => {
   const [showNewChatModal, setShowNewChatModal] = useState(false);
   const [allUsers, setAllUsers] = useState([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [selectedImage, setSelectedImage] = useState(null);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const fileInputRef = useRef(null);
+  const imageInputRef = useRef(null);
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
@@ -35,11 +43,48 @@ const MessengerPage = () => {
   }, [currentUser]);
 
   useEffect(() => {
-    if (!selectedChat) return;
+    if (!selectedChat) {
+      setMessages([]);
+      return;
+    }
     
-    const unsubscribe = subscribeToMessages(selectedChat.orderId, (newMessages) => {
-      setMessages(newMessages);
+    // Загружаем сообщения при открытии чата
+    const loadChatMessages = async () => {
+      try {
+        const messagesList = await getMessages(selectedChat.orderId, { limit: 100 });
+        setMessages(Array.isArray(messagesList) ? messagesList : []);
       scrollToBottom();
+      } catch (error) {
+        console.error('❌ Ошибка загрузки сообщений:', error);
+        setMessages([]);
+      }
+    };
+
+    loadChatMessages();
+    
+    // Подписываемся на новые сообщения через WebSocket
+    const unsubscribe = subscribeToMessages(selectedChat.orderId, (newMessage) => {
+      console.log('📨 Получено новое сообщение в компоненте:', newMessage);
+      // Если пришло одно сообщение, добавляем его к существующим
+      if (newMessage && typeof newMessage === 'object' && !Array.isArray(newMessage)) {
+        setMessages(prev => {
+          // Проверяем, нет ли уже такого сообщения
+          const messageId = newMessage.id;
+          const exists = prev.some(msg => (msg.id || msg.message_id) === messageId);
+          if (exists) {
+            console.log('⚠️ Сообщение уже существует, пропускаем');
+            return prev;
+          }
+          console.log('✅ Добавляем новое сообщение в список');
+          return [...prev, newMessage];
+        });
+        scrollToBottom();
+      } else if (Array.isArray(newMessage)) {
+        // Если пришел массив сообщений, заменяем весь список
+        console.log('📋 Получен массив сообщений, заменяем список');
+        setMessages(newMessage);
+        scrollToBottom();
+      }
     });
 
     // Помечаем сообщения как прочитанные и обновляем список чатов
@@ -71,17 +116,30 @@ const MessengerPage = () => {
 
   const loadChats = async () => {
     try {
-      console.log('🔍 Загрузка чатов для пользователя:', currentUser.id, currentUser.role);
       
-      // TODO: Реализовать загрузку чатов через новое API
-      // Пока используем пустой список для устранения ошибок
-      const chatList = [];
+      const chatList = await getChats();
       
-      console.log('✅ Итого чатов для отображения:', chatList.length);
-      setChats(chatList);
+      // Преобразуем данные чатов в формат, ожидаемый компонентом
+      const formattedChats = chatList.map(chat => ({
+        id: chat.id || chat.orderId,
+        orderId: chat.orderId || chat.id,
+        isDirect: chat.isDirect || chat.is_direct || false,
+        chatPartnerName: chat.chatPartnerName || chat.chat_partner_name || 'Неизвестный',
+        lastMessage: chat.lastMessage || chat.last_message || '',
+        lastMessageAt: chat.lastMessageAt || chat.last_message_at,
+        lastSenderId: chat.lastSenderId || chat.last_sender_id,
+        lastSenderName: chat.lastSenderName || chat.last_sender_name,
+        lastSenderRole: chat.lastSenderRole || chat.last_sender_role,
+        lastMessageType: chat.lastMessageType || chat.last_message_type || 'text',
+        unreadCount: chat.unreadCount || chat.unread_count || 0
+      }));
+      
+      console.log('✅ Итого чатов для отображения:', formattedChats.length);
+      setChats(formattedChats);
       setLoading(false);
     } catch (error) {
       console.error('❌ Ошибка загрузки чатов:', error);
+      setChats([]);
       setLoading(false);
     }
   };
@@ -90,6 +148,101 @@ const MessengerPage = () => {
     setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, 100);
+  };
+
+  /**
+   * Получает часовой пояс пользователя из браузера
+   * Использует Intl.DateTimeFormat().resolvedOptions().timeZone
+   * @returns {string} Часовой пояс (например, 'Europe/Moscow', 'Asia/Bishkek')
+   */
+  const getUserTimezone = () => {
+    try {
+      // Получаем часовой пояс из браузера через Intl API
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return timeZone || 'UTC';
+    } catch (error) {
+      console.warn('Не удалось определить часовой пояс:', error);
+      return 'UTC';
+    }
+  };
+
+  /**
+   * Получает дату в указанном часовом поясе в формате YYYY-MM-DD
+   * @param {Date} date - Дата для форматирования
+   * @param {string} timeZone - Часовой пояс
+   * @returns {string} Дата в формате YYYY-MM-DD
+   */
+  const getDateInTimezone = (date, timeZone) => {
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+    return formatter.format(date);
+  };
+
+  /**
+   * Форматирует timestamp в локальное время пользователя с учетом часового пояса
+   * Использует Intl.DateTimeFormat().resolvedOptions().timeZone для получения часового пояса
+   * @param {string|Date} timestamp - Временная метка (UTC из базы данных)
+   * @returns {string} Отформатированное время в локальном формате пользователя
+   */
+  const formatMessageTime = (timestamp) => {
+    if (!timestamp) return '';
+    try {
+      const date = new Date(timestamp);
+      if (isNaN(date.getTime())) {
+        console.warn('Неверный timestamp:', timestamp);
+        return '';
+      }
+
+      // Получаем часовой пояс пользователя через Intl API
+      const timezone = getUserTimezone();
+      
+      // Получаем текущую дату в часовом поясе пользователя
+      const now = new Date();
+      const todayStr = getDateInTimezone(now, timezone);
+      const messageDateStr = getDateInTimezone(date, timezone);
+      
+      // Если сообщение отправлено сегодня - показываем только время
+      if (messageDateStr === todayStr) {
+        return date.toLocaleTimeString('ru-RU', {
+          timeZone: timezone,
+          hour: '2-digit',
+          minute: '2-digit'
+          });
+      }
+      
+      // Если сообщение отправлено вчера
+      const yesterday = new Date(now);
+      yesterday.setDate(yesterday.getDate() - 1);
+      const yesterdayStr = getDateInTimezone(yesterday, timezone);
+      
+      if (messageDateStr === yesterdayStr) {
+        return `Вчера, ${date.toLocaleTimeString('ru-RU', {
+          timeZone: timezone,
+          hour: '2-digit',
+          minute: '2-digit'
+        })}`;
+      }
+      
+      // Если сообщение старше - показываем дату и время
+      const messageYear = parseInt(messageDateStr.split('-')[0]);
+      const todayYear = parseInt(todayStr.split('-')[0]);
+      
+      return date.toLocaleString('ru-RU', {
+        timeZone: timezone,
+        day: '2-digit',
+        month: '2-digit',
+        year: messageYear !== todayYear ? 'numeric' : undefined,
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch (error) {
+      console.error('Ошибка форматирования времени:', error);
+      return '';
+    }
   };
 
   const handleSendMessage = async (e) => {
@@ -116,6 +269,137 @@ const MessengerPage = () => {
     } finally {
       setSending(false);
     }
+  };
+
+  /**
+   * Обработчик выбора изображения
+   */
+  const handleImageSelect = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (!file.type.startsWith('image/')) {
+        alert('Выберите файл изображения');
+        return;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        alert('Размер файла не должен превышать 10MB');
+        return;
+      }
+      setSelectedImage(file);
+      setSelectedFile(null);
+    }
+  };
+
+  /**
+   * Обработчик выбора файла
+   */
+  const handleFileSelect = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) {
+        alert('Размер файла не должен превышать 10MB');
+        return;
+      }
+      setSelectedFile(file);
+      setSelectedImage(null);
+    }
+  };
+
+  /**
+   * Отправка изображения
+   */
+  const handleSendImage = async () => {
+    if (!selectedImage || !selectedChat || uploadingFile) return;
+
+    setUploadingFile(true);
+    try {
+      // Загружаем изображение
+      const uploadResult = await uploadImage(selectedImage);
+      const imageUrl = uploadResult.url || uploadResult.data?.url;
+      const imageFileName = selectedImage.name;
+      const imageSize = selectedImage.size;
+
+      if (!imageUrl) {
+        throw new Error('Не удалось получить URL загруженного изображения');
+      }
+
+      // Отправляем изображение в чат
+      await sendImage(
+        selectedChat.orderId,
+        imageUrl,
+        imageFileName,
+        imageSize,
+        newMessage.trim() || ''
+      );
+
+      setSelectedImage(null);
+      setNewMessage('');
+      
+      // Обновляем список чатов после отправки
+      setTimeout(() => {
+        loadChats();
+      }, 500);
+    } catch (error) {
+      console.error('Ошибка отправки изображения:', error);
+      alert('Не удалось отправить изображение: ' + error.message);
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  /**
+   * Отправка файла
+   */
+  const handleSendFile = async () => {
+    if (!selectedFile || !selectedChat || uploadingFile) return;
+
+    setUploadingFile(true);
+    try {
+      // Загружаем файл
+      const uploadResult = await uploadChatFile(selectedFile);
+      // API возвращает данные в формате { success: true, data: {...}, message: "..." }
+      const responseData = uploadResult.data || uploadResult;
+      const fileUrl = responseData.url || responseData.data?.url;
+      const fileName = selectedFile.name;
+      const fileSize = selectedFile.size;
+      const fileType = selectedFile.type;
+
+      if (!fileUrl) {
+        throw new Error('Не удалось получить URL загруженного файла');
+      }
+
+      // Отправляем файл в чат
+      await sendFile(
+        selectedChat.orderId,
+        fileUrl,
+        fileName,
+        fileSize,
+        fileType
+      );
+
+      setSelectedFile(null);
+      setNewMessage('');
+      
+      // Обновляем список чатов после отправки
+      setTimeout(() => {
+        loadChats();
+      }, 500);
+    } catch (error) {
+      console.error('Ошибка отправки файла:', error);
+      alert('Не удалось отправить файл: ' + error.message);
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  /**
+   * Отмена выбора файла/изображения
+   */
+  const handleCancelAttachment = () => {
+    setSelectedImage(null);
+    setSelectedFile(null);
+    if (imageInputRef.current) imageInputRef.current.value = '';
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const loadOrderDetails = async (orderId) => {
@@ -180,18 +464,70 @@ const MessengerPage = () => {
     }
   };
 
-  const formatTime = (date) => {
-    if (!date) return '';
+  /**
+   * Форматирует время для списка чатов с учетом часового пояса пользователя
+   * Использует Intl.DateTimeFormat().resolvedOptions().timeZone
+   * @param {string|Date} dateString - Временная метка
+   * @returns {string} Отформатированное время
+   */
+  const formatTime = (dateString) => {
+    if (!dateString) return '';
+    try {
+      const date = typeof dateString === 'string' ? new Date(dateString) : dateString;
+      if (isNaN(date.getTime())) {
+        console.warn('Неверная дата:', dateString);
+        return '';
+      }
+
+      // Получаем часовой пояс пользователя через Intl API
+      const timezone = getUserTimezone();
+      
+      // Получаем текущую дату в часовом поясе пользователя
     const now = new Date();
-    const diff = now - date;
+      const todayStr = getDateInTimezone(now, timezone);
+      const messageDateStr = getDateInTimezone(date, timezone);
     
-    if (diff < 86400000) {
-      return date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-    } else if (diff < 604800000) {
-      const days = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
-      return days[date.getDay()];
-    } else {
-      return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+      // Если сегодня - показываем только время
+      if (messageDateStr === todayStr) {
+        return date.toLocaleTimeString('ru-RU', { 
+          timeZone: timezone,
+          hour: '2-digit', 
+          minute: '2-digit' 
+        });
+      }
+      
+      // Если вчера
+      const yesterday = new Date(now);
+      yesterday.setDate(yesterday.getDate() - 1);
+      const yesterdayStr = getDateInTimezone(yesterday, timezone);
+      
+      if (messageDateStr === yesterdayStr) {
+        return 'Вчера';
+      }
+      
+      // Если на этой неделе - показываем день недели
+      const messageDate = new Date(messageDateStr + 'T00:00:00');
+      const todayDate = new Date(todayStr + 'T00:00:00');
+      const diffDays = Math.floor((todayDate - messageDate) / (1000 * 60 * 60 * 24));
+      
+      if (diffDays < 7 && diffDays > 1) {
+        // Получаем день недели в часовом поясе пользователя
+        const dayOfWeek = date.toLocaleDateString('ru-RU', {
+          timeZone: timezone,
+          weekday: 'short'
+        });
+        return dayOfWeek;
+      }
+      
+      // Если старше - показываем дату
+      return date.toLocaleDateString('ru-RU', { 
+        timeZone: timezone,
+        day: 'numeric', 
+        month: 'short' 
+      });
+    } catch (error) {
+      console.error('Ошибка форматирования времени:', error);
+      return '';
     }
   };
 
@@ -250,17 +586,26 @@ const MessengerPage = () => {
               >
                 <div className="flex items-start gap-3">
                   <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-semibold flex-shrink-0">
-                    {chat.otherPartyName.charAt(0).toUpperCase()}
+                    {(() => {
+                      const name = (chat.chatPartnerName || chat.otherPartyName || '').trim();
+                      return name ? name.charAt(0).toUpperCase() : '?';
+                    })()}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-1">
-                      <h3 className="font-semibold text-gray-900 truncate">{chat.otherPartyName}</h3>
+                      <h3 className="font-semibold text-gray-900 truncate">
+                        {(chat.chatPartnerName || chat.otherPartyName || 'Неизвестный').trim()}
+                      </h3>
                       <span className="text-xs text-gray-500 flex-shrink-0">
-                        {formatTime(chat.lastMessageAt)}
+                        {chat.lastMessageAt ? formatTime(new Date(chat.lastMessageAt)) : ''}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <p className="text-sm text-gray-600 truncate">{chat.lastMessage}</p>
+                      <p className="text-sm text-gray-600 truncate">
+                        {chat.lastMessageType === 'image' ? '📷 Изображение' : 
+                         chat.lastMessageType === 'file' ? '📎 Файл' : 
+                         (chat.lastMessage || 'Нет сообщений')}
+                      </p>
                       {chat.unreadCount > 0 && (
                         <span className="bg-blue-600 text-white text-xs rounded-full px-2 py-0.5 ml-2">
                           {chat.unreadCount}
@@ -282,11 +627,16 @@ const MessengerPage = () => {
               <div className="bg-white border-b border-gray-200 p-4 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-semibold">
-                  {selectedChat.otherPartyName.charAt(0).toUpperCase()}
+                  {(() => {
+                    const name = (selectedChat.chatPartnerName || selectedChat.otherPartyName || '').trim();
+                    return name ? name.charAt(0).toUpperCase() : '?';
+                  })()}
                 </div>
                 <div>
-                  <h2 className="font-semibold text-gray-900">{selectedChat.otherPartyName}</h2>
-                  <p className="text-sm text-gray-500">{selectedChat.title}</p>
+                  <h2 className="font-semibold text-gray-900">
+                    {(selectedChat.chatPartnerName || selectedChat.otherPartyName || 'Неизвестный').trim()}
+                  </h2>
+                  <p className="text-sm text-gray-500">{selectedChat.title || ''}</p>
                 </div>
               </div>
               <div className="relative">
@@ -313,41 +663,110 @@ const MessengerPage = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 bg-gray-50">
-              {messages.map((msg) => {
-            const isOwn = msg.senderId === currentUser.id;
-            const isAdminChat = selectedChat?.isDirect || selectedChat?.orderId?.startsWith('direct_');
-            const isAdminMessage = msg.senderRole === 'admin' || msg.senderId === currentUser.id && currentUser.role === 'admin';
+              {Array.isArray(messages) && messages.map((msg) => {
+                const isOwn = (msg.senderId || msg.sender_id) === currentUser.id;
+                const isAdminMessage = (msg.senderRole || msg.sender_role) === 'admin';
+                const isCurrentUserAdmin = currentUser.role === 'admin';
                 
-                // В админ-чатах: синий для админа, серый для пользователя
-                // В обычных чатах: синий для своих, белый для чужих
-                const messageColor = isAdminChat
-                  ? (isAdminMessage ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-900')
-                  : (isOwn ? 'bg-blue-600 text-white' : 'bg-white');
+                // Определяем цвет и позицию сообщения
+                let messageColor = '';
+                let textColor = '';
+                let timeColor = '';
+                let showSenderName = false;
+                let senderNameText = '';
+                
+                if (isCurrentUserAdmin) {
+                  // Для админа:
+                  if (isOwn) {
+                    // Сообщения админа: оранжевый, справа
+                    messageColor = 'bg-orange-500';
+                    textColor = 'text-white';
+                    timeColor = 'text-orange-100';
+                  } else {
+                    // Сообщения пользователей: голубой или серый, слева
+                    // Чередуем цвета для разных пользователей
+                    const senderId = msg.senderId || msg.sender_id;
+                    const colorIndex = parseInt(senderId?.slice(-1) || '0', 16) % 2;
+                    if (colorIndex === 0) {
+                      messageColor = 'bg-blue-500';
+                      textColor = 'text-white';
+                      timeColor = 'text-blue-100';
+                    } else {
+                      messageColor = 'bg-gray-300';
+                      textColor = 'text-gray-900';
+                      timeColor = 'text-gray-600';
+                    }
+                    showSenderName = true;
+                    senderNameText = msg.senderName || msg.sender_name || 'Пользователь';
+                  }
+                } else {
+                  // Для обычных пользователей:
+                  if (isAdminMessage) {
+                    // Сообщения администратора: оранжевый, слева, с подписью
+                    messageColor = 'bg-orange-500';
+                    textColor = 'text-white';
+                    timeColor = 'text-orange-100';
+                    showSenderName = true;
+                    senderNameText = 'Администратор';
+                  } else if (isOwn) {
+                    // Свои сообщения: голубой, справа
+                    messageColor = 'bg-blue-600';
+                    textColor = 'text-white';
+                    timeColor = 'text-blue-100';
+                  } else {
+                    // Сообщения других пользователей: серый, слева
+                    messageColor = 'bg-gray-300';
+                    textColor = 'text-gray-900';
+                    timeColor = 'text-gray-600';
+                    showSenderName = true;
+                    senderNameText = msg.senderName || msg.sender_name || 'Пользователь';
+                  }
+                }
                 
                 return (
                   <div key={msg.id} className={`mb-4 flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
-                    <div className={`max-w-xs lg:max-w-md ${messageColor} rounded-lg px-4 py-2 shadow`}>
-                      {!isOwn && (
-                        <p className={`text-xs font-semibold mb-1 ${isAdminMessage ? 'text-blue-100' : 'text-blue-600'}`}>{msg.senderName}</p>
+                    <div className={`max-w-xs lg:max-w-md ${messageColor} ${textColor} rounded-lg px-4 py-2 shadow`}>
+                      {showSenderName && (
+                        <p className={`text-xs font-semibold mb-1 ${timeColor}`}>
+                          {senderNameText}
+                        </p>
                       )}
-                      {msg.type === 'text' && <p className="break-words">{msg.message}</p>}
-                      {msg.type === 'image' && (
+                      {(msg.messageType === 'text' || msg.type === 'text') && msg.message && (
+                        <p className="break-words">{msg.message}</p>
+                      )}
+                      {(msg.messageType === 'image' || msg.type === 'image') && (
                         <div>
-                          <img src={msg.imageUrl} alt="Изображение" className="rounded mb-2 max-w-full" />
+                          <a
+                            href={msg.imageUrl || msg.image_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block"
+                          >
+                            <img 
+                              src={msg.imageUrl || msg.image_url} 
+                              alt="Изображение" 
+                              className="rounded mb-2 max-w-full cursor-pointer hover:opacity-90 transition-opacity" 
+                            />
+                          </a>
                           {msg.message && <p className="break-words">{msg.message}</p>}
                         </div>
                       )}
-                      {msg.type === 'file' && (
-                        <div className="flex items-center gap-2">
-                          <span className="text-2xl">{getFileIcon(msg.fileName)}</span>
+                      {(msg.messageType === 'file' || msg.type === 'file') && (
+                        <a
+                          href={msg.fileUrl || msg.file_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+                        >
+                          <span className="text-2xl">{getFileIcon(msg.fileName || msg.file_name)}</span>
                           <div>
-                            <p className="font-medium">{msg.fileName}</p>
-                            <p className="text-xs opacity-70">{formatFileSize(msg.fileSize)}</p>
+                            <p className="font-medium underline">{msg.fileName || msg.file_name}</p>
+                            <p className={`text-xs ${timeColor} opacity-70`}>{formatFileSize(msg.fileSize || msg.file_size)}</p>
                           </div>
-                        </div>
+                        </a>
                       )}
-                      <p className={`text-xs mt-1 ${isOwn ? 'text-blue-100' : 'text-gray-500'}`}>
-                        {msg.timeString}
+                      <p className={`text-xs mt-1 ${timeColor}`}>
+                        {formatMessageTime(msg.timestamp || msg.timeString)}
                       </p>
                     </div>
                   </div>
@@ -357,23 +776,131 @@ const MessengerPage = () => {
             </div>
 
             <form onSubmit={handleSendMessage} className="bg-white border-t border-gray-200 p-4">
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
-                  placeholder="Написать сообщение..."
-                  className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:border-blue-500"
-                  disabled={sending}
-                />
-                <button
-                  type="submit"
-                  disabled={!newMessage.trim() || sending}
-                  className="w-10 h-10 bg-blue-600 text-white rounded-full hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-                >
-                  ➤
-                </button>
-              </div>
+              {/* Превью выбранного изображения */}
+              {selectedImage && (
+                <div className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-medium text-gray-700">Изображение:</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelAttachment}
+                      className="text-red-500 hover:text-red-700 text-sm"
+                    >
+                      ✕ Отмена
+                    </button>
+                  </div>
+                  <img 
+                    src={URL.createObjectURL(selectedImage)} 
+                    alt="Превью" 
+                    className="max-w-xs max-h-48 rounded mb-2"
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={newMessage}
+                      onChange={(e) => setNewMessage(e.target.value)}
+                      placeholder="Добавить подпись к изображению..."
+                      className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500 text-sm"
+                      disabled={uploadingFile}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSendImage}
+                      disabled={uploadingFile}
+                      className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {uploadingFile ? '⏳' : '📤 Отправить'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Превью выбранного файла */}
+              {selectedFile && (
+                <div className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm font-medium text-gray-700">Файл:</span>
+                    <button
+                      type="button"
+                      onClick={handleCancelAttachment}
+                      className="text-red-500 hover:text-red-700 text-sm"
+                    >
+                      ✕ Отмена
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-3xl">{getFileIcon(selectedFile.name)}</span>
+                    <div className="flex-1">
+                      <p className="font-medium text-gray-900">{selectedFile.name}</p>
+                      <p className="text-xs text-gray-500">{formatFileSize(selectedFile.size)}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSendFile}
+                      disabled={uploadingFile}
+                      className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {uploadingFile ? '⏳' : '📤 Отправить'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Форма отправки текстового сообщения */}
+              {!selectedImage && !selectedFile && (
+                <div className="flex items-center gap-2">
+                  {/* Скрытые input для выбора файлов */}
+                  <input
+                    ref={imageInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageSelect}
+                    className="hidden"
+                  />
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    onChange={handleFileSelect}
+                    className="hidden"
+                  />
+                  
+                  {/* Кнопки выбора файлов */}
+                  <button
+                    type="button"
+                    onClick={() => imageInputRef.current?.click()}
+                    disabled={sending || uploadingFile}
+                    className="w-10 h-10 bg-gray-100 text-gray-600 rounded-full hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                    title="Отправить изображение"
+                  >
+                    📷
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={sending || uploadingFile}
+                    className="w-10 h-10 bg-gray-100 text-gray-600 rounded-full hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                    title="Отправить файл"
+                  >
+                    📎
+                  </button>
+                  
+                  <input
+                    type="text"
+                    value={newMessage}
+                    onChange={(e) => setNewMessage(e.target.value)}
+                    placeholder="Написать сообщение..."
+                    className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:border-blue-500"
+                    disabled={sending || uploadingFile}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newMessage.trim() || sending || uploadingFile}
+                    className="w-10 h-10 bg-blue-600 text-white rounded-full hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                  >
+                    ➤
+                  </button>
+                </div>
+              )}
             </form>
           </>
         ) : (
@@ -400,11 +927,16 @@ const MessengerPage = () => {
                 ←
               </button>
               <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-semibold">
-                {selectedChat.otherPartyName.charAt(0).toUpperCase()}
+                {(() => {
+                  const name = (selectedChat.chatPartnerName || selectedChat.otherPartyName || '').trim();
+                  return name ? name.charAt(0).toUpperCase() : '?';
+                })()}
               </div>
               <div>
-                <h2 className="font-semibold text-gray-900">{selectedChat.otherPartyName}</h2>
-                <p className="text-sm text-gray-500">{selectedChat.title}</p>
+                <h2 className="font-semibold text-gray-900">
+                  {(selectedChat.chatPartnerName || selectedChat.otherPartyName || 'Неизвестный').trim()}
+                </h2>
+                <p className="text-sm text-gray-500">{selectedChat.title || ''}</p>
               </div>
             </div>
             <div className="relative">
@@ -431,41 +963,110 @@ const MessengerPage = () => {
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 bg-gray-50">
-            {messages.map((msg) => {
-              const isOwn = msg.senderId === currentUser.id;
-              const isAdminChat = selectedChat?.isDirect || selectedChat?.orderId?.startsWith('direct_');
-              const isAdminMessage = msg.senderRole === 'admin' || msg.senderId === currentUser.id && currentUser.role === 'admin';
+            {Array.isArray(messages) && messages.map((msg) => {
+              const isOwn = (msg.senderId || msg.sender_id) === currentUser.id;
+              const isAdminMessage = (msg.senderRole || msg.sender_role) === 'admin';
+              const isCurrentUserAdmin = currentUser.role === 'admin';
               
-              // В админ-чатах: синий для админа, серый для пользователя
-              // В обычных чатах: синий для своих, белый для чужих
-              const messageColor = isAdminChat
-                ? (isAdminMessage ? 'bg-blue-600 text-white' : 'bg-gray-200 text-gray-900')
-                : (isOwn ? 'bg-blue-600 text-white' : 'bg-white');
+              // Определяем цвет и позицию сообщения
+              let messageColor = '';
+              let textColor = '';
+              let timeColor = '';
+              let showSenderName = false;
+              let senderNameText = '';
+              
+              if (isCurrentUserAdmin) {
+                // Для админа:
+                if (isOwn) {
+                  // Сообщения админа: оранжевый, справа
+                  messageColor = 'bg-orange-500';
+                  textColor = 'text-white';
+                  timeColor = 'text-orange-100';
+                } else {
+                  // Сообщения пользователей: голубой или серый, слева
+                  // Чередуем цвета для разных пользователей
+                  const senderId = msg.senderId || msg.sender_id;
+                  const colorIndex = parseInt(senderId?.slice(-1) || '0', 16) % 2;
+                  if (colorIndex === 0) {
+                    messageColor = 'bg-blue-500';
+                    textColor = 'text-white';
+                    timeColor = 'text-blue-100';
+                  } else {
+                    messageColor = 'bg-gray-300';
+                    textColor = 'text-gray-900';
+                    timeColor = 'text-gray-600';
+                  }
+                  showSenderName = true;
+                  senderNameText = msg.senderName || msg.sender_name || 'Пользователь';
+                }
+              } else {
+                // Для обычных пользователей:
+                if (isAdminMessage) {
+                  // Сообщения администратора: оранжевый, слева, с подписью
+                  messageColor = 'bg-orange-500';
+                  textColor = 'text-white';
+                  timeColor = 'text-orange-100';
+                  showSenderName = true;
+                  senderNameText = 'Администратор';
+                } else if (isOwn) {
+                  // Свои сообщения: голубой, справа
+                  messageColor = 'bg-blue-600';
+                  textColor = 'text-white';
+                  timeColor = 'text-blue-100';
+                } else {
+                  // Сообщения других пользователей: серый, слева
+                  messageColor = 'bg-gray-300';
+                  textColor = 'text-gray-900';
+                  timeColor = 'text-gray-600';
+                  showSenderName = true;
+                  senderNameText = msg.senderName || msg.sender_name || 'Пользователь';
+                }
+              }
               
               return (
                 <div key={msg.id} className={`mb-4 flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
-                  <div className={`max-w-xs ${messageColor} rounded-lg px-4 py-2 shadow`}>
-                    {!isOwn && (
-                      <p className="text-xs font-semibold mb-1 text-blue-600">{msg.senderName}</p>
+                  <div className={`max-w-xs ${messageColor} ${textColor} rounded-lg px-4 py-2 shadow`}>
+                    {showSenderName && (
+                      <p className={`text-xs font-semibold mb-1 ${timeColor}`}>
+                        {senderNameText}
+                      </p>
                     )}
-                    {msg.type === 'text' && <p className="break-words">{msg.message}</p>}
-                    {msg.type === 'image' && (
+                    {(msg.messageType === 'text' || msg.type === 'text') && msg.message && (
+                      <p className="break-words">{msg.message}</p>
+                    )}
+                    {(msg.messageType === 'image' || msg.type === 'image') && (
                       <div>
-                        <img src={msg.imageUrl} alt="Изображение" className="rounded mb-2 max-w-full" />
+                        <a
+                          href={msg.imageUrl || msg.image_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block"
+                        >
+                          <img 
+                            src={msg.imageUrl || msg.image_url} 
+                            alt="Изображение" 
+                            className="rounded mb-2 max-w-full cursor-pointer hover:opacity-90 transition-opacity" 
+                          />
+                        </a>
                         {msg.message && <p className="break-words">{msg.message}</p>}
                       </div>
                     )}
-                    {msg.type === 'file' && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-2xl">{getFileIcon(msg.fileName)}</span>
+                    {(msg.messageType === 'file' || msg.type === 'file') && (
+                      <a
+                        href={msg.fileUrl || msg.file_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+                      >
+                        <span className="text-2xl">{getFileIcon(msg.fileName || msg.file_name)}</span>
                         <div>
-                          <p className="font-medium">{msg.fileName}</p>
-                          <p className="text-xs opacity-70">{formatFileSize(msg.fileSize)}</p>
+                          <p className="font-medium underline">{msg.fileName || msg.file_name}</p>
+                          <p className={`text-xs ${timeColor} opacity-70`}>{formatFileSize(msg.fileSize || msg.file_size)}</p>
                         </div>
-                      </div>
+                      </a>
                     )}
-                    <p className={`text-xs mt-1 ${isOwn ? 'text-blue-100' : 'text-gray-500'}`}>
-                      {msg.timeString}
+                    <p className={`text-xs mt-1 ${timeColor}`}>
+                      {formatMessageTime(msg.timestamp || msg.timeString)}
                     </p>
                   </div>
                 </div>
@@ -475,23 +1076,131 @@ const MessengerPage = () => {
           </div>
 
           <form onSubmit={handleSendMessage} className="bg-white border-t border-gray-200 p-4">
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={newMessage}
-                onChange={(e) => setNewMessage(e.target.value)}
-                placeholder="Написать сообщение..."
-                className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:border-blue-500"
-                disabled={sending}
-              />
-              <button
-                type="submit"
-                disabled={!newMessage.trim() || sending}
-                className="w-10 h-10 bg-blue-600 text-white rounded-full hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-              >
-                ➤
-              </button>
-            </div>
+            {/* Превью выбранного изображения */}
+            {selectedImage && (
+              <div className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm font-medium text-gray-700">Изображение:</span>
+                  <button
+                    type="button"
+                    onClick={handleCancelAttachment}
+                    className="text-red-500 hover:text-red-700 text-sm"
+                  >
+                    ✕ Отмена
+                  </button>
+                </div>
+                <img 
+                  src={URL.createObjectURL(selectedImage)} 
+                  alt="Превью" 
+                  className="max-w-xs max-h-48 rounded mb-2"
+                />
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newMessage}
+                    onChange={(e) => setNewMessage(e.target.value)}
+                    placeholder="Добавить подпись к изображению..."
+                    className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500 text-sm"
+                    disabled={uploadingFile}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSendImage}
+                    disabled={uploadingFile}
+                    className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {uploadingFile ? '⏳' : '📤 Отправить'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Превью выбранного файла */}
+            {selectedFile && (
+              <div className="mb-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm font-medium text-gray-700">Файл:</span>
+                  <button
+                    type="button"
+                    onClick={handleCancelAttachment}
+                    className="text-red-500 hover:text-red-700 text-sm"
+                  >
+                    ✕ Отмена
+                  </button>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl">{getFileIcon(selectedFile.name)}</span>
+                  <div className="flex-1">
+                    <p className="font-medium text-gray-900">{selectedFile.name}</p>
+                    <p className="text-xs text-gray-500">{formatFileSize(selectedFile.size)}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSendFile}
+                    disabled={uploadingFile}
+                    className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {uploadingFile ? '⏳' : '📤 Отправить'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Форма отправки текстового сообщения */}
+            {!selectedImage && !selectedFile && (
+              <div className="flex items-center gap-2">
+                {/* Скрытые input для выбора файлов */}
+                <input
+                  ref={imageInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageSelect}
+                  className="hidden"
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  onChange={handleFileSelect}
+                  className="hidden"
+                />
+                
+                {/* Кнопки выбора файлов */}
+                <button
+                  type="button"
+                  onClick={() => imageInputRef.current?.click()}
+                  disabled={sending || uploadingFile}
+                  className="w-10 h-10 bg-gray-100 text-gray-600 rounded-full hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                  title="Отправить изображение"
+                >
+                  📷
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={sending || uploadingFile}
+                  className="w-10 h-10 bg-gray-100 text-gray-600 rounded-full hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                  title="Отправить файл"
+                >
+                  📎
+                </button>
+                
+                <input
+                  type="text"
+                  value={newMessage}
+                  onChange={(e) => setNewMessage(e.target.value)}
+                  placeholder="Написать сообщение..."
+                  className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:border-blue-500"
+                  disabled={sending || uploadingFile}
+                />
+                <button
+                  type="submit"
+                  disabled={!newMessage.trim() || sending || uploadingFile}
+                  className="w-10 h-10 bg-blue-600 text-white rounded-full hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                >
+                  ➤
+                </button>
+              </div>
+            )}
           </form>
         </div>
       )}
@@ -533,10 +1242,13 @@ const MessengerPage = () => {
                       >
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-semibold flex-shrink-0">
-                            {user.name.charAt(0).toUpperCase()}
+                            {(() => {
+                              const name = (user.name || '').trim();
+                              return name ? name.charAt(0).toUpperCase() : '?';
+                            })()}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <p className="font-semibold text-gray-900 truncate">{user.name}</p>
+                            <p className="font-semibold text-gray-900 truncate">{(user.name || 'Неизвестный').trim()}</p>
                             <p className="text-sm text-gray-500 truncate">{user.email}</p>
                             <p className="text-xs text-gray-400">
                               {user.role === 'customer' && '👤 Заказчик'}
@@ -592,19 +1304,32 @@ const OrderDetailsPanel = ({ order, loading }) => {
       
       <div className="p-4 space-y-4">
         {/* Фотографии заказа */}
-        {order.images && order.images.length > 0 && (
+        {(order.imageUrls || order.images) && (order.imageUrls || order.images).length > 0 && (
           <div className="bg-white rounded-lg p-3 shadow-sm">
-            <h4 className="text-sm font-semibold text-gray-700 mb-3">📸 Фотографии ({order.images.length})</h4>
+            <h4 className="text-sm font-semibold text-gray-700 mb-3">📸 Фотографии ({(order.imageUrls || order.images || []).length})</h4>
             <div className="grid grid-cols-2 gap-2">
-              {order.images.map((img, index) => (
-                <img
-                  key={index}
-                  src={img}
-                  alt={`Фото ${index + 1}`}
-                  className="w-full h-24 object-cover rounded border border-gray-200 hover:scale-105 transition-transform cursor-pointer"
-                  onClick={() => window.open(img, '_blank')}
-                />
-              ))}
+              {(order.imageUrls || order.images || []).map((img, index) => {
+                // Формируем полный URL, если это относительный путь
+                let imageUrl = img;
+                if (img && !img.startsWith('http') && !img.startsWith('data:')) {
+                  // Если это относительный путь, добавляем базовый URL API
+                  const baseUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+                  imageUrl = img.startsWith('/') ? `${baseUrl}${img}` : `${baseUrl}/${img}`;
+                }
+                return (
+                  <img
+                    key={index}
+                    src={imageUrl}
+                    alt={`Фото ${index + 1}`}
+                    className="w-full h-24 object-cover rounded border border-gray-200 hover:scale-105 transition-transform cursor-pointer"
+                    onClick={() => window.open(imageUrl, '_blank')}
+                    onError={(e) => {
+                      console.error('Ошибка загрузки изображения:', img, 'URL:', imageUrl);
+                      e.target.style.display = 'none';
+                    }}
+                  />
+                );
+              })}
             </div>
           </div>
         )}

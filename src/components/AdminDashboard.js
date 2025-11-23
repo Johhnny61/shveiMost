@@ -12,9 +12,19 @@ import {
   approveVerification,
   rejectVerification,
   updateUserRole,
+  updateUser,
+  updateUserSubscription,
   getUsersStats
 } from '../services/userService';
-import { getAllOrders } from '../services/orderService';
+import { 
+  getAllOrders, 
+  updateOrder, 
+  deleteOrder, 
+  createOrder,
+  updateOrderStatus,
+  getOrderById
+} from '../services/orderService';
+import { uploadOrderImages } from '../services/uploadService';
 import ChatModal from './ChatModal';
 
 /**
@@ -340,6 +350,10 @@ const UsersManagement = () => {
   const [loading, setLoading] = useState(true);
   const [editingUser, setEditingUser] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showUserModal, setShowUserModal] = useState(false);
+  const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
+  const [showUserDetailsModal, setShowUserDetailsModal] = useState(false);
+  const [selectedUser, setSelectedUser] = useState(null);
   const [chatModal, setChatModal] = useState({ isOpen: false, user: null });
 
   /**
@@ -411,15 +425,68 @@ const UsersManagement = () => {
    */
   const handleSaveUser = async (updatedUser) => {
     try {
-      // TODO: Обновить данные пользователя через API
-      console.log('Сохранение пользователя:', updatedUser);
+      const userId = updatedUser.id;
+      
+      // Подготавливаем данные для обновления (email и роль не обновляются через этот эндпоинт)
+      const userDataToUpdate = {};
+      
+      // Имя обязательно должно быть отправлено (валидация требует min: 2)
+      const nameValue = (updatedUser.name || '').trim();
+      if (nameValue.length >= 2) {
+        userDataToUpdate.name = nameValue;
+      } else {
+        throw new Error('Имя должно содержать минимум 2 символа');
+      }
+      
+      // Телефон: отправляем только если он не пустой
+      if (updatedUser.phone && updatedUser.phone.trim()) {
+        const phoneValue = updatedUser.phone.trim();
+        const phoneRegex = /^\+?[1-9]\d{1,14}$/;
+        if (phoneRegex.test(phoneValue)) {
+          userDataToUpdate.phone = phoneValue;
+        } else {
+          // Если телефон не соответствует формату, отправляем null для очистки
+          userDataToUpdate.phone = null;
+        }
+      } else {
+        // Если телефон пустой, отправляем null
+        userDataToUpdate.phone = null;
+      }
+      
+      // Компания: отправляем только если не пустая
+      if (updatedUser.company && updatedUser.company.trim()) {
+        userDataToUpdate.company = updatedUser.company.trim();
+      } else {
+        userDataToUpdate.company = null;
+      }
+      
+      // Верификация всегда отправляется как boolean
+      userDataToUpdate.verified = updatedUser.verified === true;
+
+      console.log('📤 Отправка данных для обновления пользователя:', userDataToUpdate);
+
+      // Обновляем данные пользователя
+      await updateUser(userId, userDataToUpdate);
+
+      // Если изменилась роль, обновляем её отдельно
+      if (updatedUser.role && updatedUser.role !== updatedUser.originalRole) {
+        await updateUserRole(userId, updatedUser.role);
+      }
+
       alert('✅ Данные пользователя обновлены');
       setShowEditModal(false);
       setEditingUser(null);
-      loadUsers(); // Обновляем список
+      await loadUsers(); // Перезагружаем список пользователей
     } catch (error) {
       console.error('Ошибка сохранения пользователя:', error);
-      alert('❌ Ошибка сохранения данных');
+      // Показываем более детальное сообщение об ошибке
+      const errorMessage = error.message || 'Неизвестная ошибка';
+      if (error.response?.data?.details) {
+        const details = error.response.data.details.map(d => d.msg).join(', ');
+        alert('❌ Ошибка сохранения данных: ' + details);
+      } else {
+        alert('❌ Ошибка сохранения данных: ' + errorMessage);
+      }
     }
   };
 
@@ -508,13 +575,20 @@ const UsersManagement = () => {
                   Дата регистрации
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  Действия
+                  Подписка
                 </th>
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
               {filteredUsers.map((user) => (
-                <tr key={user.id} className="hover:bg-gray-50">
+                <tr 
+                  key={user.id} 
+                  className="hover:bg-gray-50 cursor-pointer"
+                  onClick={() => {
+                    setSelectedUser(user);
+                    setShowUserModal(true);
+                  }}
+                >
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div>
                       <div className="text-sm font-medium text-gray-900">
@@ -538,42 +612,38 @@ const UsersManagement = () => {
                     </span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    {(user.createdAt?.toDate ? user.createdAt.toDate().toLocaleDateString('ru-RU') : user.createdAt) || 
-                     (user.joinedAt?.toDate ? user.joinedAt.toDate().toLocaleDateString('ru-RU') : user.joinedAt)}
+                    {user.created_at 
+                      ? new Date(user.created_at).toLocaleDateString('ru-RU', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric'
+                        })
+                      : (user.createdAt 
+                          ? (typeof user.createdAt === 'string' 
+                              ? new Date(user.createdAt).toLocaleDateString('ru-RU', {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  year: 'numeric'
+                                })
+                              : user.createdAt.toDate?.()?.toLocaleDateString('ru-RU') || 'Не указано')
+                          : 'Не указано')}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium space-x-2">
-                    <div className="flex space-x-2">
-                      <select
-                        value={user.role}
-                        onChange={(e) => handleRoleChange(user.id, e.target.value)}
-                        className="text-sm border border-gray-300 rounded-md px-2 py-1"
-                      >
-                        <option value="customer">Заказчик</option>
-                        <option value="manufacturer">Производитель</option>
-                        <option value="admin">Администратор</option>
-                      </select>
-                      <button
-                        onClick={() => setChatModal({ isOpen: true, user })}
-                        className="bg-blue-500 hover:bg-blue-600 text-white px-3 py-1 rounded text-sm"
-                        title="Написать пользователю"
-                      >
-                        💬
-                      </button>
-                      <button
-                        onClick={() => handleEditUser(user)}
-                        className="text-blue-600 hover:text-blue-900 text-sm"
-                        title="Редактировать"
-                      >
-                        ✏️
-                      </button>
-                      <button
-                        onClick={() => handleDeleteUser(user.id, user.manufacturerName || user.name)}
-                        className="text-red-600 hover:text-red-900 text-sm"
-                        title="Удалить"
-                      >
-                        🗑️
-                      </button>
-                    </div>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {user.has_active_subscription || user.hasActiveSubscription ? (
+                      user.subscription_end_date || user.subscriptionEndDate ? (
+                        <span className="text-green-600">
+                          До {new Date(user.subscription_end_date || user.subscriptionEndDate).toLocaleDateString('ru-RU', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            year: 'numeric'
+                          })}
+                        </span>
+                      ) : (
+                        <span className="text-green-600">Активна</span>
+                      )
+                    ) : (
+                      <span className="text-gray-400">Неактивна</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -587,6 +657,73 @@ const UsersManagement = () => {
            </div>
          )}
        </div>
+
+       {/* Модальное окно деталей пользователя */}
+       {showUserModal && selectedUser && (
+         <UserDetailsModal
+           user={selectedUser}
+           onClose={() => {
+             setShowUserModal(false);
+             setSelectedUser(null);
+           }}
+           onEdit={() => {
+             setEditingUser(selectedUser);
+             setShowEditModal(true);
+             setShowUserModal(false);
+           }}
+           onRoleChange={handleRoleChange}
+           onDelete={handleDeleteUser}
+           onChat={() => {
+             setChatModal({ isOpen: true, user: selectedUser });
+             setShowUserModal(false);
+           }}
+           onSubscriptionUpdate={async () => {
+             await loadUsers();
+             // Обновляем selectedUser из обновленного списка
+             const updatedUsers = await getAllUsers(filter);
+             const updatedUser = updatedUsers.find(u => u.id === selectedUser.id);
+             if (updatedUser) {
+               setSelectedUser(updatedUser);
+             }
+           }}
+           onOpenSubscriptionModal={() => {
+             setShowSubscriptionModal(true);
+           }}
+           onOpenDetailsModal={() => {
+             setShowUserDetailsModal(true);
+           }}
+         />
+       )}
+
+       {/* Модальное окно подробной информации о пользователе */}
+       {showUserDetailsModal && selectedUser && (
+         <UserFullDetailsModal
+           user={selectedUser}
+           onClose={() => {
+             setShowUserDetailsModal(false);
+           }}
+         />
+       )}
+
+       {/* Модальное окно управления подпиской */}
+       {showSubscriptionModal && selectedUser && (
+         <SubscriptionManagementModal
+           user={selectedUser}
+           onClose={() => {
+             setShowSubscriptionModal(false);
+           }}
+           onUpdate={async () => {
+             await loadUsers();
+             // Обновляем selectedUser из обновленного списка
+             const updatedUsers = await getAllUsers(filter);
+             const updatedUser = updatedUsers.find(u => u.id === selectedUser.id);
+             if (updatedUser) {
+               setSelectedUser(updatedUser);
+             }
+             setShowSubscriptionModal(false);
+           }}
+         />
+       )}
 
        {/* Модальное окno редактирования */}
        {showEditModal && editingUser && (
@@ -747,7 +884,7 @@ const VerificationQueue = () => {
    */
   const viewDocument = (url) => {
     if (url) {
-      window.open(url, '_blank');
+    window.open(url, '_blank');
     }
   };
 
@@ -816,19 +953,19 @@ const VerificationQueue = () => {
                     </div>
                     
                     <div className="grid grid-cols-2 gap-2 text-sm text-gray-600 mb-2">
-                      <div>
+                <div>
                         <span className="font-medium">Компания:</span> {verification.company || 'Не указано'}
-                      </div>
+                  </div>
                       <div>
                         <span className="font-medium">📧 Email:</span> {verification.email}
-                      </div>
+                </div>
                       <div>
                         <span className="font-medium">📱 Телефон:</span> {verification.phone}
-                      </div>
+                  </div>
                       <div>
                         <span className="font-medium">📅 Подано:</span> {submittedDate}
-                      </div>
-                    </div>
+                </div>
+              </div>
 
                     <div className="flex items-center gap-2 text-sm text-gray-500 mt-2">
                       {hasDocs ? (
@@ -854,15 +991,15 @@ const VerificationQueue = () => {
                   </div>
                   
                   <div className="ml-4">
-                    <button
+                      <button 
                       onClick={(e) => {
                         e.stopPropagation();
                         openModal(verification);
                       }}
                       className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors"
-                    >
+                      >
                       👁️ Просмотр
-                    </button>
+                      </button>
                   </div>
                 </div>
               </div>
@@ -879,12 +1016,12 @@ const VerificationQueue = () => {
               <h2 className="text-2xl font-bold text-gray-900">
                 Заявка на верификацию: {selectedVerification.manufacturerName}
               </h2>
-              <button
+                      <button 
                 onClick={closeModal}
                 className="text-gray-400 hover:text-gray-600 text-2xl font-bold"
-              >
+                      >
                 ×
-              </button>
+                      </button>
             </div>
 
             <div className="p-6 space-y-6">
@@ -926,7 +1063,7 @@ const VerificationQueue = () => {
                       : 'Не указано'}
                   </p>
                 </div>
-              </div>
+                  </div>
 
               {/* Документы */}
               <div className="border-t pt-6">
@@ -954,7 +1091,7 @@ const VerificationQueue = () => {
                         alt="Свидетельство" 
                         className="max-w-xs max-h-64 border border-gray-200 rounded-lg cursor-pointer hover:opacity-80"
                         onClick={() => viewDocument(selectedVerification.documents.certificate)}
-                      />
+                    />
                     </div>
                   )}
 
@@ -972,9 +1109,9 @@ const VerificationQueue = () => {
                             alt={`Фото цеха ${index + 1}`} 
                             className="w-full h-48 object-cover border border-gray-200 rounded-lg cursor-pointer hover:opacity-80"
                             onClick={() => viewDocument(photo)}
-                          />
+                    />
                         ))}
-                      </div>
+                </div>
                     </div>
                   )}
 
@@ -1009,31 +1146,31 @@ const VerificationQueue = () => {
 
               {/* Кнопки действий */}
               <div className="border-t pt-6 flex justify-end gap-3">
-                <button
+                  <button 
                   onClick={() => {
                     closeModal();
                     handleReject(selectedVerification);
                   }}
                   disabled={processing === selectedVerification.id}
                   className="px-6 py-2 bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-medium rounded-lg transition-colors"
-                >
+                  >
                   {processing === selectedVerification.id ? '⏳' : '❌'} Отклонить
-                </button>
-                <button
+                  </button>
+                  <button 
                   onClick={() => {
                     closeModal();
                     handleApprove(selectedVerification);
                   }}
                   disabled={processing === selectedVerification.id}
                   className="px-6 py-2 bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-medium rounded-lg transition-colors"
-                >
+                  >
                   {processing === selectedVerification.id ? '⏳' : '✅'} Одобрить
-                </button>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
         </div>
-      )}
+        )}
     </div>
   );
 };
@@ -1168,16 +1305,22 @@ const SubscriptionsManagement = () => {
               <div key={request.id} className="card border-l-4 border-l-orange-500">
                 <div className="flex justify-between items-start">
                   <div>
-                    <h5 className="font-semibold text-gray-900">{request.manufacturerName}</h5>
+                    <h5 className="font-semibold text-gray-900">
+                      {request.userName || request.userCompany || 'Неизвестно'}
+                    </h5>
+                    {request.userCompany && request.userName && (
+                      <p className="text-sm text-gray-500 mt-1">{request.userCompany}</p>
+                    )}
                     <div className="mt-2 text-sm text-gray-600 space-y-1">
                       <p>💰 Сумма: {request.amount.toLocaleString()} сом</p>
-                      <p>📅 Период: {request.period === 'month' ? 'Месяц' : 'Квартал'}</p>
-                      <p>🏦 Способ оплаты: {request.paymentMethod}</p>
-                      <p>📱 Телефон: {request.phone}</p>
+                      <p>📅 Период: {request.period === 'month' ? 'Месяц' : 'Год'}</p>
+                      <p>📧 Email: {request.userEmail || 'Не указан'}</p>
                       <p>🗓️ Подано: {
-                        request.submittedAt?.toDate ? 
-                          request.submittedAt.toDate().toLocaleString('ru-RU') : 
-                          request.submittedAt
+                        request.submittedAt 
+                          ? (typeof request.submittedAt === 'string' 
+                              ? new Date(request.submittedAt).toLocaleString('ru-RU')
+                              : request.submittedAt.toDate?.()?.toLocaleString('ru-RU') || request.submittedAt)
+                          : 'Не указано'
                       }</p>
                     </div>
                     {request.notes && (
@@ -1238,6 +1381,9 @@ const SubscriptionsManagement = () => {
                       Статус
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+                      Обработал
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">
                       Обработано
                     </th>
                   </tr>
@@ -1246,7 +1392,10 @@ const SubscriptionsManagement = () => {
                   {processedPayments.map((request) => (
                     <tr key={request.id}>
                       <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                        {request.manufacturerName}
+                        {request.userName || request.userCompany || 'Неизвестно'}
+                        {request.userCompany && request.userName && (
+                          <span className="block text-xs text-gray-500 mt-1">{request.userCompany}</span>
+                        )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                         {request.amount.toLocaleString()} сом
@@ -1261,7 +1410,16 @@ const SubscriptionsManagement = () => {
                         </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                        {request.processedAt}
+                        {request.processedByName || 'Неизвестно'}
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                        {request.processedAt ? new Date(request.processedAt).toLocaleString('ru-RU', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit'
+                        }) : 'Не указано'}
                       </td>
                     </tr>
                   ))}
@@ -1412,16 +1570,1020 @@ const AdminMessages = () => {
 /**
  * Компонент управления заказами в админ-панели
  */
+/**
+ * Модальное окно для управления заказом (просмотр, редактирование, создание, удаление)
+ * Карта компонента:
+ * - Просмотр всех деталей заказа
+ * - Редактирование заказа
+ * - Создание нового заказа
+ * - Удаление заказа
+ * - Управление статусом заказа
+ * - Открытие чата с заказчиком
+ */
+const OrderManagementModal = ({ order, mode, onClose, onSave, onDelete }) => {
+  const [isEditing, setIsEditing] = useState(mode === 'edit' || mode === 'create');
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [chatModal, setChatModal] = useState({ isOpen: false });
+  const [customers, setCustomers] = useState([]);
+  const [manufacturers, setManufacturers] = useState([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  // Функция для фильтрации валидных URL изображений
+  const filterValidImageUrls = (urls) => {
+    if (!Array.isArray(urls)) return [];
+    return urls.filter(url => {
+      // Строгая проверка: только строки, не пустые, не объекты
+      const isValid = url && typeof url === 'string' && typeof url !== 'object' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]' && url.trim() !== '[object Object]';
+      if (!isValid) {
+      }
+      return isValid;
+    });
+  };
+
+  const [formData, setFormData] = useState({
+    title: order?.title || '',
+    category: order?.category || '',
+    customCategory: order?.category || '',
+    quantity: order?.quantity || '',
+    description: order?.description || '',
+    budget: order?.budget || '',
+    deadline: order?.deadline || '',
+    fabric: order?.fabric || '',
+    priority: order?.priority || 'normal',
+    status: order?.status || 'open',
+    tags: order?.tags || [],
+    imageUrls: filterValidImageUrls(order?.imageUrls || order?.images || []),
+    customer_id: order?.customer_id || '',
+    selected_manufacturer_id: order?.selected_manufacturer_id || ''
+  });
+  const [images, setImages] = useState([]);
+  const [imagePreviews, setImagePreviews] = useState([]);
+  const [uploadingImages, setUploadingImages] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  /**
+   * Загружает список пользователей для выбора заказчика и исполнителя
+   */
+  useEffect(() => {
+    loadUsers();
+  }, []);
+
+  /**
+   * Обновляет formData при изменении order, фильтруя невалидные imageUrls
+   */
+  useEffect(() => {
+    if (order) {
+      const validImageUrls = filterValidImageUrls(order?.imageUrls || order?.images || []);
+      setFormData(prev => ({
+        ...prev,
+        title: order.title || prev.title,
+        category: order.category || prev.category,
+        customCategory: order.category || prev.customCategory,
+        quantity: order.quantity || prev.quantity,
+        description: order.description || prev.description,
+        budget: order.budget || prev.budget,
+        deadline: order.deadline || prev.deadline,
+        fabric: order.fabric || prev.fabric,
+        priority: order.priority || prev.priority,
+        status: order.status || prev.status,
+        tags: order.tags || prev.tags,
+        imageUrls: validImageUrls,
+        customer_id: order.customer_id || prev.customer_id,
+        selected_manufacturer_id: order.selected_manufacturer_id || prev.selected_manufacturer_id
+      }));
+    }
+  }, [order]);
+
+  /**
+   * Загружает список заказчиков и производителей
+   */
+  const loadUsers = async () => {
+    try {
+      setLoadingUsers(true);
+      const [customersList, manufacturersList] = await Promise.all([
+        getAllUsers('customer'),
+        getAllUsers('manufacturer')
+      ]);
+      setCustomers(customersList);
+      setManufacturers(manufacturersList);
+    } catch (error) {
+      console.error('❌ Ошибка загрузки пользователей:', error);
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  /**
+   * Обработчик изменения полей формы
+   */
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => {
+      const newData = {
+        ...prev,
+        [name]: value
+      };
+      // Если выбрана категория "другое", используем customCategory
+      if (name === 'category' && value === 'other') {
+        // Сохраняем текущее значение в customCategory, если оно было
+        if (prev.customCategory && prev.customCategory !== 'other') {
+          newData.customCategory = prev.customCategory;
+        }
+      } else if (name === 'category' && value !== 'other') {
+        // Если выбрана другая категория, очищаем customCategory
+        newData.customCategory = '';
+      }
+      // Если изменяется customCategory, обновляем category на 'other'
+      if (name === 'customCategory') {
+        newData.category = 'other';
+      }
+      return newData;
+    });
+  };
+
+  /**
+   * Обработчик выбора изображений
+   */
+  const handleImageSelect = (e) => {
+    const files = Array.from(e.target.files);
+    
+    // Проверяем количество файлов
+    if (files.length > 5) {
+      setError('Можно загрузить максимум 5 изображений');
+      return;
+    }
+
+    // Проверяем каждый файл
+    const validFiles = [];
+    const previews = [];
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) {
+        setError('Можно загружать только изображения');
+        return;
+      }
+      
+      if (file.size > 5 * 1024 * 1024) { // 5MB
+        setError('Размер изображения не должен превышать 5MB');
+        return;
+      }
+      
+      validFiles.push(file);
+      previews.push(URL.createObjectURL(file));
+    }
+
+    setImages(validFiles);
+    setImagePreviews(previews);
+    setError('');
+  };
+
+  /**
+   * Удаление выбранного изображения
+   */
+  const removeImage = (index) => {
+    setImages(prev => prev.filter((_, i) => i !== index));
+    setImagePreviews(prev => {
+      const newPreviews = [...prev];
+      URL.revokeObjectURL(newPreviews[index]);
+      return newPreviews.filter((_, i) => i !== index);
+    });
+  };
+
+  /**
+   * Обработчик сохранения заказа
+   */
+  const handleSave = async () => {
+    try {
+      setLoading(true);
+      setError('');
+
+      // Фильтруем начальные imageUrls, чтобы убедиться, что там нет объектов
+      let imageUrls = filterValidImageUrls(formData.imageUrls || []);
+
+      // Загружаем новые изображения, если они есть
+      if (images.length > 0) {
+        setUploadingImages(true);
+        try {
+          const uploadResult = await uploadOrderImages(images);
+          
+          // API возвращает структуру: { success: true, data: { images: [...], count: ... }, message: "..." }
+          // Но interceptor уже вернул response.data, поэтому uploadResult = { success: true, data: {...}, message: "..." }
+          let loadedImages = [];
+          
+          if (uploadResult?.data?.images && Array.isArray(uploadResult.data.images)) {
+            loadedImages = uploadResult.data.images;
+          } else if (uploadResult?.images && Array.isArray(uploadResult.images)) {
+            loadedImages = uploadResult.images;
+          } else if (Array.isArray(uploadResult?.data)) {
+            loadedImages = uploadResult.data;
+          } else if (Array.isArray(uploadResult)) {
+            loadedImages = uploadResult;
+          }
+          
+          const newUrls = loadedImages
+            .map((img) => {
+              // Извлекаем URL из объекта изображения
+              if (img && typeof img === 'object' && img !== null) {
+                if (img.url && typeof img.url === 'string' && img.url.trim().length > 0) {
+                  return img.url;
+                }
+                return null;
+              }
+              
+              // Если img это уже строка URL
+              if (typeof img === 'string' && img.trim().length > 0 && img.trim() !== '{}' && img.trim() !== '[]') {
+                return img;
+              }
+              
+              return null;
+            })
+            .filter(url => {
+              return url && typeof url === 'string' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]' && url.trim() !== '[object Object]';
+            });
+          
+          imageUrls = [...imageUrls, ...newUrls];
+        } catch (uploadError) {
+          setError('Ошибка загрузки изображений: ' + uploadError.message);
+          setUploadingImages(false);
+          setLoading(false);
+          return;
+        } finally {
+          setUploadingImages(false);
+        }
+      }
+
+      // Фильтруем невалидные URL перед отправкой
+      const finalImageUrls = imageUrls.filter(url => {
+        return url && typeof url === 'string' && typeof url !== 'object' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]' && url.trim() !== '[object Object]';
+      });
+
+      // Используем customCategory, если выбрана категория "другое"
+      const finalCategory = formData.category === 'other' && formData.customCategory 
+        ? formData.customCategory 
+        : formData.category;
+
+      // Формируем данные для отправки, исключая пустые поля
+      const orderDataToSend = {
+        ...formData,
+        category: finalCategory,
+        imageUrls: finalImageUrls
+      };
+      
+      // Добавляем customer_id только если он не пустой
+      if (formData.customer_id && typeof formData.customer_id === 'string' && formData.customer_id.trim() !== '') {
+        orderDataToSend.customer_id = formData.customer_id.trim();
+      }
+      
+      // Добавляем selected_manufacturer_id только если он не пустой
+      if (formData.selected_manufacturer_id && typeof formData.selected_manufacturer_id === 'string' && formData.selected_manufacturer_id.trim() !== '') {
+        orderDataToSend.selected_manufacturer_id = formData.selected_manufacturer_id.trim();
+      } else if (formData.selected_manufacturer_id === null || formData.selected_manufacturer_id === '') {
+        // Явно снимаем назначение производителя
+        orderDataToSend.selected_manufacturer_id = null;
+      }
+
+      if (mode === 'create') {
+        await createOrder(orderDataToSend, finalImageUrls);
+      } else {
+        await updateOrder(order.id, orderDataToSend, finalImageUrls);
+      }
+
+      // Очищаем изображения после успешного сохранения
+      setImages([]);
+      setImagePreviews([]);
+      onSave();
+    } catch (err) {
+      setError(err.message || 'Ошибка сохранения заказа');
+      console.error('❌ Ошибка сохранения заказа:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Обработчик удаления заказа
+   */
+  const handleDelete = async () => {
+    if (!window.confirm('Вы уверены, что хотите удалить этот заказ? Это действие нельзя отменить.')) {
+      return;
+    }
+
+    try {
+      setIsDeleting(true);
+      setError('');
+      await deleteOrder(order.id);
+      onDelete();
+    } catch (err) {
+      setError(err.message || 'Ошибка удаления заказа');
+      console.error('❌ Ошибка удаления заказа:', err);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  /**
+   * Обработчик изменения статуса заказа
+   */
+  const handleStatusChange = async (newStatus) => {
+    try {
+      setLoading(true);
+      await updateOrderStatus(order.id, newStatus);
+      setFormData(prev => ({ ...prev, status: newStatus }));
+      onSave();
+    } catch (err) {
+      setError(err.message || 'Ошибка изменения статуса');
+      console.error('❌ Ошибка изменения статуса:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (mode === 'create' || isEditing) {
+    return (
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[100] p-4">
+        <div className="bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+          <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4">
+            <div className="flex justify-between items-center">
+              <h3 className="text-xl font-semibold text-gray-900">
+                {mode === 'create' ? '➕ Создать заказ' : '✏️ Редактировать заказ'}
+              </h3>
+              <button
+                onClick={onClose}
+                className="text-gray-400 hover:text-gray-600 text-2xl"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div className="px-6 py-4">
+            {error && (
+              <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-4">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={(e) => { e.preventDefault(); handleSave(); }} className="space-y-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Название заказа *
+                  </label>
+                  <input
+                    type="text"
+                    name="title"
+                    value={formData.title}
+                    onChange={handleChange}
+                    className="input-field"
+                    placeholder="Например: Летние платья для девочек"
+                    required
+                    disabled={loading}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Категория *
+                  </label>
+                  <select
+                    name="category"
+                    value={formData.category}
+                    onChange={handleChange}
+                    className="input-field"
+                    required
+                    disabled={loading}
+                  >
+                    <option value="">Выберите категорию</option>
+                    <option value="dresses">Платья</option>
+                    <option value="pants">Брюки/Джинсы</option>
+                    <option value="shirts">Рубашки/Блузки</option>
+                    <option value="outerwear">Верхняя одежда</option>
+                    <option value="underwear">Нижнее белье</option>
+                    <option value="children">Детская одежда</option>
+                    <option value="sportswear">Спортивная одежда</option>
+                    <option value="accessories">Аксессуары</option>
+                    <option value="other">Другое</option>
+                  </select>
+                  {formData.category === 'other' && (
+                    <input
+                      type="text"
+                      name="customCategory"
+                      value={formData.customCategory}
+                      onChange={handleChange}
+                      className="input-field mt-2"
+                      placeholder="Введите название категории"
+                      required
+                      disabled={loading}
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Количество *
+                  </label>
+                  <input
+                    type="number"
+                    name="quantity"
+                    value={formData.quantity}
+                    onChange={handleChange}
+                    className="input-field"
+                    placeholder="50"
+                    min="1"
+                    required
+                    disabled={loading}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Ткань/Материал
+                  </label>
+                  <input
+                    type="text"
+                    name="fabric"
+                    value={formData.fabric}
+                    onChange={handleChange}
+                    className="input-field"
+                    placeholder="Хлопок 100%, Полиэстер, Джинс..."
+                    disabled={loading}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Бюджет (сом)
+                  </label>
+                  <input
+                    type="number"
+                    name="budget"
+                    value={formData.budget}
+                    onChange={handleChange}
+                    className="input-field"
+                    placeholder="15000"
+                    min="0"
+                    disabled={loading}
+                  />
+                  <p className="text-xs text-gray-500 mt-1">
+                    Опционально. Поможет производителям понять ваши ожидания
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Срок выполнения *
+                  </label>
+                  <input
+                    type="date"
+                    name="deadline"
+                    value={formData.deadline}
+                    onChange={handleChange}
+                    className="input-field"
+                    required
+                    min={new Date().toISOString().split('T')[0]}
+                    disabled={loading}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Приоритет
+                  </label>
+                  <select
+                    name="priority"
+                    value={formData.priority}
+                    onChange={handleChange}
+                    className="input-field"
+                    disabled={loading}
+                  >
+                    <option value="low">Низкий</option>
+                    <option value="normal">Обычный</option>
+                    <option value="high">Высокий</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Заказчик *
+                  </label>
+                  {loadingUsers ? (
+                    <div className="input-field text-gray-500">Загрузка...</div>
+                  ) : (
+                    <select
+                      name="customer_id"
+                      value={formData.customer_id}
+                      onChange={handleChange}
+                      className="input-field"
+                      required
+                      disabled={loading}
+                    >
+                      <option value="">Выберите заказчика</option>
+                      {customers.map((customer) => (
+                        <option key={customer.id} value={customer.id}>
+                          {customer.name || customer.email} {customer.company ? `(${customer.company})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">
+                    Исполнитель (производитель)
+                  </label>
+                  {loadingUsers ? (
+                    <div className="input-field text-gray-500">Загрузка...</div>
+                  ) : (
+                    <select
+                      name="selected_manufacturer_id"
+                      value={formData.selected_manufacturer_id}
+                      onChange={handleChange}
+                      className="input-field"
+                      disabled={loading}
+                    >
+                      <option value="">Не назначен</option>
+                      {manufacturers.map((manufacturer) => (
+                        <option key={manufacturer.id} value={manufacturer.id}>
+                          {manufacturer.name || manufacturer.email} {manufacturer.company ? `(${manufacturer.company})` : ''}
+                          {manufacturer.verified ? ' ✓' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                {mode !== 'create' && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">
+                      Статус
+                    </label>
+                    <select
+                      name="status"
+                      value={formData.status}
+                      onChange={handleChange}
+                      className="input-field"
+                      disabled={loading}
+                    >
+                      <option value="open">Открыт</option>
+                      <option value="in_progress">В работе</option>
+                      <option value="completed">Завершен</option>
+                      <option value="cancelled">Отменен</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Описание */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Подробное описание *
+                </label>
+                <textarea
+                  name="description"
+                  value={formData.description}
+                  onChange={handleChange}
+                  className="input-field"
+                  rows="5"
+                  placeholder="Опишите подробно что именно нужно сшить:
+- Модель и фасон
+- Размерная сетка  
+- Требования к качеству
+- Особые пожелания
+- Примеры или референсы"
+                  required
+                  disabled={loading}
+                />
+              </div>
+
+            {/* Загрузка изображений */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Изображения образцов
+              </label>
+              <input
+                type="file"
+                multiple
+                accept="image/*"
+                onChange={handleImageSelect}
+                className="input-field"
+                disabled={loading || uploadingImages}
+              />
+              <p className="text-xs text-gray-500 mt-1">
+                Загрузите до 5 изображений. Форматы: JPG, PNG. Максимум 5MB на файл
+              </p>
+
+              {/* Превью новых изображений */}
+              {imagePreviews.length > 0 && (
+                <div className="mt-4 grid grid-cols-2 md:grid-cols-5 gap-4">
+                  {imagePreviews.map((preview, index) => (
+                    <div key={index} className="relative">
+                      <img
+                        src={preview}
+                        alt={`Превью ${index + 1}`}
+                        className="w-full h-20 object-cover rounded-lg border"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeImage(index)}
+                        className="absolute -top-2 -right-2 bg-red-600 text-white rounded-full w-5 h-5 text-xs flex items-center justify-center hover:bg-red-700"
+                        disabled={loading || uploadingImages}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Существующие изображения (при редактировании) */}
+              {mode !== 'create' && formData.imageUrls && formData.imageUrls.length > 0 && (() => {
+                const filteredUrls = formData.imageUrls.filter(url => {
+                  // Строгая проверка: только строки, не пустые, не объекты
+                  return url && typeof url === 'string' && typeof url !== 'object' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]';
+                });
+                
+                if (filteredUrls.length === 0) {
+                  return null;
+                }
+                
+                return (
+                  <div className="mt-4">
+                    <p className="text-sm font-medium text-gray-700 mb-2">Существующие изображения:</p>
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                      {filteredUrls.map((url, index) => {
+                        // Формируем полный URL, если это относительный путь
+                        let imageUrl = url.trim();
+                        
+                        if (imageUrl && !imageUrl.startsWith('http') && !imageUrl.startsWith('data:')) {
+                          // Если это относительный путь, добавляем базовый URL API
+                          const baseUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+                          imageUrl = imageUrl.startsWith('/') ? `${baseUrl}${imageUrl}` : `${baseUrl}/${imageUrl}`;
+                        }
+                        
+                        return (
+                          <div key={index} className="relative">
+                            <img
+                              src={imageUrl}
+                              alt={`Изображение ${index + 1}`}
+                              className="w-full h-20 object-cover rounded-lg border"
+                              onError={(e) => {
+                                e.target.style.display = 'none';
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+
+              {/* Кнопки */}
+              <div className="flex justify-end space-x-4 pt-6 border-t border-gray-200">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="btn-secondary"
+                  disabled={loading || uploadingImages}
+                >
+                  Отменить
+                </button>
+                {mode !== 'create' && (
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    className="bg-red-600 hover:bg-red-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
+                    disabled={loading || isDeleting || uploadingImages}
+                  >
+                    {isDeleting ? 'Удаление...' : '🗑️ Удалить'}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className={`${loading || uploadingImages ? 'bg-gray-400 cursor-not-allowed' : 'btn-primary'}`}
+                  disabled={loading || uploadingImages}
+                >
+                  {loading || uploadingImages ? (
+                    <span className="flex items-center">
+                      <div className="w-4 h-4 animate-spin border-2 border-white border-t-transparent rounded-full mr-2"></div>
+                      {uploadingImages ? 'Загрузка изображений...' : mode === 'create' ? 'Создание заказа...' : 'Сохранение...'}
+                    </span>
+                  ) : (
+                    mode === 'create' ? '✅ Создать заказ' : '💾 Сохранить'
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Режим просмотра
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[100] p-4">
+      <div className="bg-white rounded-lg max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+        <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4">
+          <div className="flex justify-between items-center">
+            <h3 className="text-xl font-semibold text-gray-900">📋 Детали заказа</h3>
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={() => setIsEditing(true)}
+                className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded text-sm"
+              >
+                ✏️ Редактировать
+              </button>
+              <button
+                onClick={onClose}
+                className="text-gray-400 hover:text-gray-600 text-2xl"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="px-6 py-4">
+          {error && (
+            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded mb-4">
+              {error}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+            <div>
+              <h4 className="text-lg font-semibold text-gray-900 mb-2">{order?.title}</h4>
+              <p className="text-gray-600 mb-4">{order?.description}</p>
+            </div>
+
+            <div className="space-y-2">
+              <div>
+                <span className="text-sm font-medium text-gray-500">Статус:</span>
+                <select
+                  value={order?.status || 'open'}
+                  onChange={(e) => handleStatusChange(e.target.value)}
+                  className="ml-2 px-3 py-1 border border-gray-300 rounded text-sm"
+                  disabled={loading}
+                >
+                  <option value="open">Открыт</option>
+                  <option value="in_progress">В работе</option>
+                  <option value="completed">Завершен</option>
+                  <option value="cancelled">Отменен</option>
+                </select>
+              </div>
+
+              <div>
+                <span className="text-sm font-medium text-gray-500">Заказчик:</span>
+                {loadingUsers ? (
+                  <span className="ml-2 text-gray-500">Загрузка...</span>
+                ) : (
+                  <select
+                    value={order?.customer_id || ''}
+                    onChange={(e) => {
+                      const newCustomerId = e.target.value;
+                      setLoading(true);
+                      updateOrder(order.id, { customer_id: newCustomerId }, [])
+                        .then(() => {
+                          const selectedCustomer = customers.find(c => c.id === newCustomerId);
+                          if (selectedCustomer) {
+                            setFormData(prev => ({ ...prev, customer_id: newCustomerId }));
+                            // Обновляем order для отображения
+                            order.customer_id = newCustomerId;
+                            order.customerName = selectedCustomer.name || selectedCustomer.email;
+                            onSave();
+                          }
+                        })
+                        .catch(err => {
+                          setError(err.message || 'Ошибка изменения заказчика');
+                        })
+                        .finally(() => setLoading(false));
+                    }}
+                    className="ml-2 px-3 py-1 border border-gray-300 rounded text-sm"
+                    disabled={loading}
+                  >
+                    {customers.map((customer) => (
+                      <option key={customer.id} value={customer.id}>
+                        {customer.name || customer.email} {customer.id === order?.customer_id ? '(текущий)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div>
+                <span className="text-sm font-medium text-gray-500">Исполнитель:</span>
+                {loadingUsers ? (
+                  <span className="ml-2 text-gray-500">Загрузка...</span>
+                ) : (
+                  <select
+                    value={order?.selected_manufacturer_id || ''}
+                    onChange={(e) => {
+                      const newManufacturerId = e.target.value || null;
+                      setLoading(true);
+                      updateOrder(order.id, { selected_manufacturer_id: newManufacturerId }, [])
+                        .then(() => {
+                          setFormData(prev => ({ ...prev, selected_manufacturer_id: newManufacturerId }));
+                          // Обновляем order для отображения
+                          if (newManufacturerId) {
+                            const selectedManufacturer = manufacturers.find(m => m.id === newManufacturerId);
+                            if (selectedManufacturer) {
+                              order.selected_manufacturer_id = newManufacturerId;
+                              order.selected_manufacturer_name = selectedManufacturer.name || selectedManufacturer.email;
+                            }
+                          } else {
+                            order.selected_manufacturer_id = null;
+                            order.selected_manufacturer_name = null;
+                          }
+                          onSave();
+                        })
+                        .catch(err => {
+                          setError(err.message || 'Ошибка изменения исполнителя');
+                        })
+                        .finally(() => setLoading(false));
+                    }}
+                    className="ml-2 px-3 py-1 border border-gray-300 rounded text-sm"
+                    disabled={loading}
+                  >
+                    <option value="">Не назначен</option>
+                    {manufacturers.map((manufacturer) => (
+                      <option key={manufacturer.id} value={manufacturer.id}>
+                        {manufacturer.name || manufacturer.email} {manufacturer.verified ? ' ✓' : ''} {manufacturer.id === order?.selected_manufacturer_id ? '(текущий)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {order?.selected_manufacturer_name && (
+                  <span className="ml-2 text-sm text-gray-600">
+                    ({order.selected_manufacturer_name})
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <span className="text-sm font-medium text-gray-500">Количество:</span>
+                <span className="ml-2 text-gray-900">{order?.quantity} шт.</span>
+              </div>
+
+              {order?.budget && (
+                <div>
+                  <span className="text-sm font-medium text-gray-500">Бюджет:</span>
+                  <span className="ml-2 text-gray-900">{order.budget} сом</span>
+                </div>
+              )}
+
+              {order?.deadline && (
+                <div>
+                  <span className="text-sm font-medium text-gray-500">Срок:</span>
+                  <span className="ml-2 text-gray-900">{order.deadline}</span>
+                </div>
+              )}
+
+              {order?.createdAt && (
+                <div>
+                  <span className="text-sm font-medium text-gray-500">Создан:</span>
+                  <span className="ml-2 text-gray-900">
+                    {order.createdAt?.toDate ? 
+                      order.createdAt.toDate().toLocaleDateString('ru-RU') : 
+                      order.createdAt}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {(() => {
+            const imageUrls = order?.imageUrls || order?.images || [];
+            const filteredUrls = imageUrls.filter(url => {
+              // Проверка 1: должен существовать
+              if (!url) return false;
+              
+              // Проверка 2: не должен быть объектом
+              if (typeof url === 'object' && url !== null) return false;
+              
+              // Проверка 3: должен быть строкой
+              if (typeof url !== 'string') return false;
+              
+              // Проверка 4: не должен быть пустой строкой после trim
+              const trimmed = url.trim();
+              if (trimmed.length === 0) return false;
+              
+              // Проверка 5: не должен быть строкой объекта или массива
+              if (trimmed === '{}' || trimmed === '[]' || trimmed === '[object Object]') return false;
+              
+              // Проверка 6: должен содержать хотя бы один символ, не являющийся скобкой
+              if (!/^[^{}\[\]]/.test(trimmed)) return false;
+              
+              return true;
+            });
+            
+            if (filteredUrls.length === 0) {
+              return null;
+            }
+            
+            return (
+              <div className="mb-6">
+                <h5 className="text-sm font-medium text-gray-700 mb-2">Изображения:</h5>
+                <div className="grid grid-cols-3 gap-2">
+                  {filteredUrls.map((url, index) => {
+                    // Дополнительная проверка перед использованием
+                    if (!url || typeof url !== 'string' || url.trim() === '{}' || url.trim() === '[]') {
+                      return null;
+                    }
+                    
+                    // Формируем полный URL, если это относительный путь
+                    let imageUrl = url.trim();
+                    
+                    // Финальная проверка перед формированием URL
+                    if (imageUrl === '{}' || imageUrl === '[]' || imageUrl === '[object Object]') {
+                      return null;
+                    }
+                    
+                    if (imageUrl && !imageUrl.startsWith('http') && !imageUrl.startsWith('data:')) {
+                      // Если это относительный путь, добавляем базовый URL API
+                      const baseUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+                      imageUrl = imageUrl.startsWith('/') ? `${baseUrl}${imageUrl}` : `${baseUrl}/${imageUrl}`;
+                    }
+                    
+                    return (
+                      <img
+                        key={index}
+                        src={imageUrl}
+                        alt={`Изображение ${index + 1}`}
+                        className="w-full h-32 object-cover rounded border border-gray-200 cursor-pointer hover:opacity-90"
+                        onClick={() => window.open(imageUrl, '_blank')}
+                        onError={(e) => {
+                          e.target.style.display = 'none';
+                        }}
+                      />
+                    );
+                  }).filter(Boolean)}
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="flex gap-3 pt-4 border-t border-gray-200">
+            <button
+              onClick={() => {
+                if (!order || !order.id) {
+                  setError('Не удалось открыть чат: данные заказа не найдены');
+                  return;
+                }
+                setChatModal({ isOpen: true, order, orderId: order.id });
+              }}
+              className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded text-sm flex items-center space-x-1"
+            >
+              <span>💬</span>
+              <span>Написать заказчику</span>
+            </button>
+            <button
+              onClick={handleDelete}
+              className="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded text-sm"
+              disabled={isDeleting}
+            >
+              {isDeleting ? 'Удаление...' : '🗑️ Удалить заказ'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Чат с заказчиком */}
+      {chatModal.isOpen && chatModal.order && (
+        <div style={{ zIndex: 9999 }}>
+          <ChatModal
+            isOpen={chatModal.isOpen}
+            onClose={() => {
+              setChatModal({ isOpen: false, order: null, orderId: null });
+            }}
+            orderId={chatModal.orderId || chatModal.order?.id}
+            orderData={chatModal.order}
+          />
+        </div>
+      )}
+    </div>
+  );
+};
+
+/**
+ * Компонент управления заказами в админ-панели
+ * Карта файла:
+ * - OrdersManagement - основной компонент управления заказами
+ * - OrderManagementModal - модальное окно для просмотра и управления заказом
+ */
 const OrdersManagement = () => {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filterStatus, setFilterStatus] = useState('all');
-  const [chatModal, setChatModal] = useState({ isOpen: false, order: null });
+  const [orderModal, setOrderModal] = useState({ isOpen: false, order: null, mode: 'view' }); // mode: 'view', 'edit', 'create'
 
   useEffect(() => {
     loadOrders();
   }, [filterStatus]);
 
+  /**
+   * Загружает список заказов
+   */
   const loadOrders = async () => {
     try {
       setLoading(true);
@@ -1432,6 +2594,35 @@ const OrdersManagement = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  /**
+   * Обработчик открытия модального окна заказа
+   */
+  const handleOrderClick = async (order) => {
+    try {
+      // Загружаем полные данные заказа
+      const fullOrder = await getOrderById(order.id);
+      setOrderModal({ isOpen: true, order: fullOrder, mode: 'view' });
+    } catch (error) {
+      console.error('❌ Ошибка загрузки заказа:', error);
+      setOrderModal({ isOpen: true, order, mode: 'view' });
+    }
+  };
+
+  /**
+   * Обработчик создания нового заказа
+   */
+  const handleCreateOrder = () => {
+    setOrderModal({ isOpen: true, order: null, mode: 'create' });
+  };
+
+  /**
+   * Обработчик успешного сохранения заказа
+   */
+  const handleOrderSaved = () => {
+    setOrderModal({ isOpen: false, order: null, mode: 'view' });
+    loadOrders(); // Перезагружаем список заказов
   };
 
   if (loading) {
@@ -1450,6 +2641,13 @@ const OrdersManagement = () => {
       <div className="flex justify-between items-center mb-6">
         <h3 className="text-xl font-semibold text-gray-900">Управление заказами</h3>
         <div className="flex space-x-2">
+          <button
+            onClick={handleCreateOrder}
+            className="bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded text-sm flex items-center space-x-1"
+          >
+            <span>➕</span>
+            <span>Создать заказ</span>
+          </button>
           <select 
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
@@ -1466,11 +2664,15 @@ const OrdersManagement = () => {
 
       <div className="grid gap-4">
         {orders.map((order) => (
-          <div key={order.id} className="card">
+          <div 
+            key={order.id} 
+            className="card cursor-pointer hover:shadow-lg transition-shadow"
+            onClick={() => handleOrderClick(order)}
+          >
             <div className="flex justify-between items-start">
               <div className="flex-1">
                 <h4 className="text-lg font-semibold text-gray-900">{order.title}</h4>
-                <p className="text-gray-600">{order.description}</p>
+                <p className="text-gray-600 line-clamp-2">{order.description}</p>
                 <div className="mt-2 flex items-center space-x-4 text-sm text-gray-500">
                   <span>👤 {order.customerName}</span>
                   <span>📅 {
@@ -1483,14 +2685,6 @@ const OrdersManagement = () => {
                 </div>
               </div>
               <div className="flex items-center space-x-2">
-                <button
-                  onClick={() => setChatModal({ isOpen: true, order })}
-                  className="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded text-sm flex items-center space-x-1"
-                  title="Написать заказчику"
-                >
-                  <span>💬</span>
-                  <span>Написать</span>
-                </button>
                 <span className={`px-3 py-1 text-xs font-medium rounded-full ${
                   order.status === 'open' ? 'bg-green-100 text-green-800' :
                   order.status === 'in_progress' ? 'bg-blue-100 text-blue-800' :
@@ -1514,13 +2708,14 @@ const OrdersManagement = () => {
         )}
       </div>
 
-      {/* Чат с заказчиком */}
-      {chatModal.isOpen && chatModal.order && (
-        <ChatModal
-          isOpen={chatModal.isOpen}
-          onClose={() => setChatModal({ isOpen: false, order: null })}
-          orderId={chatModal.order.id}
-          orderData={chatModal.order}
+      {/* Модальное окно управления заказом */}
+      {orderModal.isOpen && (
+        <OrderManagementModal
+          order={orderModal.order}
+          mode={orderModal.mode}
+          onClose={() => setOrderModal({ isOpen: false, order: null, mode: 'view' })}
+          onSave={handleOrderSaved}
+          onDelete={handleOrderSaved}
         />
       )}
     </div>
@@ -1838,18 +3033,21 @@ const PlatformSettings = () => {
  */
 const EditUserModal = ({ user, onSave, onClose }) => {
   const [formData, setFormData] = useState({
-    name: user.manufacturerName || user.name || '',
-    email: user.email || '',
+    name: user.name || user.manufacturerName || '',
     phone: user.phone || '',
     role: user.role || 'customer',
     company: user.company || '',
-    verified: user.verified || false,
-    blocked: user.blocked || false
+    verified: user.verified || false
   });
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    onSave({ ...user, ...formData });
+    // Сохраняем оригинальную роль для проверки изменений
+    onSave({ 
+      ...user, 
+      ...formData,
+      originalRole: user.role // Сохраняем оригинальную роль
+    });
   };
 
   const handleChange = (field, value) => {
@@ -1874,7 +3072,7 @@ const EditUserModal = ({ user, onSave, onClose }) => {
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Имя/Название компании
+              Имя/Название компании *
             </label>
             <input
               type="text"
@@ -1882,7 +3080,13 @@ const EditUserModal = ({ user, onSave, onClose }) => {
               onChange={(e) => handleChange('name', e.target.value)}
               className="input-field"
               required
+              minLength={2}
+              maxLength={100}
+              placeholder="Минимум 2 символа"
             />
+            {formData.name && formData.name.trim().length < 2 && (
+              <p className="text-xs text-red-500 mt-1">Имя должно содержать минимум 2 символа</p>
+            )}
           </div>
 
           <div>
@@ -1891,11 +3095,12 @@ const EditUserModal = ({ user, onSave, onClose }) => {
             </label>
             <input
               type="email"
-              value={formData.email}
-              onChange={(e) => handleChange('email', e.target.value)}
-              className="input-field"
-              required
+              value={user.email || ''}
+              className="input-field bg-gray-100"
+              disabled
+              title="Email нельзя изменить"
             />
+            <p className="text-xs text-gray-500 mt-1">Email нельзя изменить</p>
           </div>
 
           <div>
@@ -1907,7 +3112,11 @@ const EditUserModal = ({ user, onSave, onClose }) => {
               value={formData.phone}
               onChange={(e) => handleChange('phone', e.target.value)}
               className="input-field"
+              placeholder="+996XXXXXXXXX"
             />
+            {formData.phone && formData.phone.trim() && !/^\+?[1-9]\d{1,14}$/.test(formData.phone.trim()) && (
+              <p className="text-xs text-red-500 mt-1">Некорректный формат телефона</p>
+            )}
           </div>
 
           <div>
@@ -1935,7 +3144,12 @@ const EditUserModal = ({ user, onSave, onClose }) => {
                 value={formData.company}
                 onChange={(e) => handleChange('company', e.target.value)}
                 className="input-field"
+                maxLength={200}
+                placeholder="Опционально"
               />
+              {formData.company && formData.company.trim().length > 200 && (
+                <p className="text-xs text-red-500 mt-1">Название компании не должно превышать 200 символов</p>
+              )}
             </div>
           )}
 
@@ -1953,18 +3167,7 @@ const EditUserModal = ({ user, onSave, onClose }) => {
               </label>
             </div>
 
-            <div className="flex items-center">
-              <input
-                type="checkbox"
-                id="blocked"
-                checked={formData.blocked}
-                onChange={(e) => handleChange('blocked', e.target.checked)}
-                className="h-4 w-4 text-red-600 focus:ring-red-500 border-gray-300 rounded"
-              />
-              <label htmlFor="blocked" className="ml-2 block text-sm text-gray-900">
-                Заблокировать пользователя
-              </label>
-            </div>
+            {/* Поле blocked пока не поддерживается API */}
           </div>
 
           <div className="flex space-x-3 pt-4">
@@ -2059,6 +3262,704 @@ const ImageGallerySection = ({ title, images, count }) => {
           </div>
         </div>
       )}
+    </div>
+  );
+};
+
+/**
+ * Модальное окно деталей пользователя
+ * Отображает всю информацию о пользователе и позволяет выполнять действия
+ */
+const UserDetailsModal = ({ user, onClose, onEdit, onRoleChange, onDelete, onChat, onSubscriptionUpdate, onOpenSubscriptionModal, onOpenDetailsModal }) => {
+  const [newRole, setNewRole] = useState(user.role);
+
+  /**
+   * Форматирует дату регистрации
+   */
+  const formatDate = (date) => {
+    if (!date) return 'Не указано';
+    const d = typeof date === 'string' ? new Date(date) : (date.toDate ? date.toDate() : date);
+    return d.toLocaleDateString('ru-RU', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  /**
+   * Форматирует дату окончания подписки
+   */
+  const formatSubscriptionDate = () => {
+    const endDate = user.subscription_end_date || user.subscriptionEndDate;
+    if (!endDate) return 'Не указано';
+    return new Date(endDate).toLocaleDateString('ru-RU', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  /**
+   * Обработчик изменения роли
+   */
+  const handleRoleChangeClick = async () => {
+    if (newRole === user.role) return;
+    try {
+      await onRoleChange(user.id, newRole);
+      onClose();
+    } catch (error) {
+      console.error('Ошибка изменения роли:', error);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-white rounded-lg p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex justify-between items-center mb-6">
+          <h3 className="text-2xl font-semibold text-gray-900">
+            👤 {user.name || user.manufacturerName || 'Пользователь'}
+          </h3>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 text-2xl"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="space-y-6">
+          {/* Основная информация */}
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+              <p className="text-gray-900">{user.email}</p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Телефон</label>
+              <p className="text-gray-900">{user.phone || 'Не указан'}</p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Роль</label>
+              <div className="flex items-center gap-2">
+                <select
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value)}
+                  className="input-field flex-1"
+                >
+                  <option value="customer">Заказчик</option>
+                  <option value="manufacturer">Производитель</option>
+                  <option value="admin">Администратор</option>
+                </select>
+                {newRole !== user.role && (
+                  <button
+                    onClick={handleRoleChangeClick}
+                    className="btn-primary text-sm px-3 py-1"
+                  >
+                    Применить
+                  </button>
+                )}
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Статус верификации</label>
+              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                user.verified 
+                  ? 'bg-green-100 text-green-800' 
+                  : 'bg-yellow-100 text-yellow-800'
+              }`}>
+                {user.verified ? '✅ Верифицирован' : '⏳ Не верифицирован'}
+              </span>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Компания</label>
+              <p className="text-gray-900">{user.company || 'Не указана'}</p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Дата регистрации</label>
+              <p className="text-gray-900">{formatDate(user.created_at || user.createdAt)}</p>
+            </div>
+          </div>
+
+          {/* Подписка */}
+          <div className="border-t pt-4">
+            <h4 className="text-lg font-semibold text-gray-900 mb-4">💳 Подписка</h4>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Статус подписки</label>
+                <p className="text-gray-900">
+                  {user.has_active_subscription || user.hasActiveSubscription ? (
+                    <span className="text-green-600">
+                      ✅ Активна до {formatSubscriptionDate()}
+                    </span>
+                  ) : (
+                    <span className="text-gray-400">❌ Неактивна</span>
+                  )}
+                </p>
+              </div>
+
+              <button
+                onClick={onOpenSubscriptionModal}
+                className="btn-primary w-full"
+              >
+                ⚙️ Управление подпиской
+              </button>
+            </div>
+          </div>
+
+          {/* Действия */}
+          <div className="border-t pt-4">
+            <h4 className="text-lg font-semibold text-gray-900 mb-4">⚙️ Действия</h4>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                onClick={onEdit}
+                className="btn-secondary flex items-center justify-center gap-2"
+              >
+                ✏️ Редактировать
+              </button>
+              <button
+                onClick={onChat}
+                className="btn-secondary flex items-center justify-center gap-2"
+              >
+                💬 Написать
+              </button>
+              {user.role === 'manufacturer' && (
+                <button
+                  onClick={onOpenDetailsModal}
+                  className="btn-secondary flex items-center justify-center gap-2"
+                >
+                  📋 Подробнее
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  if (window.confirm(`Удалить пользователя "${user.name || user.email}"?\n\nЭто действие нельзя отменить!`)) {
+                    onDelete(user.id, user.name || user.email);
+                    onClose();
+                  }
+                }}
+                className="btn-secondary bg-red-50 text-red-700 hover:bg-red-100 flex items-center justify-center gap-2"
+              >
+                🗑️ Удалить
+              </button>
+              <button
+                onClick={onClose}
+                className="btn-secondary flex items-center justify-center gap-2"
+              >
+                ✕ Закрыть
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Модальное окно управления подпиской пользователя
+ * Позволяет добавлять/сокращать время подписки или удалять подписку
+ */
+const SubscriptionManagementModal = ({ user, onClose, onUpdate }) => {
+  const [subscriptionHours, setSubscriptionHours] = useState(0);
+  const [subscriptionDays, setSubscriptionDays] = useState(0);
+  const [updatingSubscription, setUpdatingSubscription] = useState(false);
+  const [removingSubscription, setRemovingSubscription] = useState(false);
+
+  /**
+   * Форматирует дату окончания подписки
+   */
+  const formatSubscriptionDate = () => {
+    const endDate = user.subscription_end_date || user.subscriptionEndDate;
+    if (!endDate) return 'Не указано';
+    return new Date(endDate).toLocaleDateString('ru-RU', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  };
+
+  /**
+   * Обработчик изменения подписки
+   */
+  const handleUpdateSubscription = async () => {
+    if (subscriptionHours === 0 && subscriptionDays === 0) {
+      alert('Укажите количество часов или дней для изменения подписки');
+      return;
+    }
+
+    setUpdatingSubscription(true);
+    try {
+      await updateUserSubscription(user.id, {
+        hours: subscriptionHours || undefined,
+        days: subscriptionDays || undefined
+      });
+      alert('✅ Подписка обновлена');
+      setSubscriptionHours(0);
+      setSubscriptionDays(0);
+      onUpdate();
+    } catch (error) {
+      console.error('Ошибка обновления подписки:', error);
+      alert('❌ Ошибка обновления подписки: ' + error.message);
+    } finally {
+      setUpdatingSubscription(false);
+    }
+  };
+
+  /**
+   * Обработчик удаления подписки
+   */
+  const handleRemoveSubscription = async () => {
+    if (!window.confirm(`Вы уверены, что хотите удалить подписку пользователя "${user.name || user.email}"?\n\nЭто действие установит дату окончания подписки на текущую дату.`)) {
+      return;
+    }
+
+    setRemovingSubscription(true);
+    try {
+      // Устанавливаем дату окончания подписки на текущую дату
+      await updateUserSubscription(user.id, {
+        setDate: new Date().toISOString()
+      });
+      alert('✅ Подписка удалена');
+      onUpdate();
+    } catch (error) {
+      console.error('Ошибка удаления подписки:', error);
+      alert('❌ Ошибка удаления подписки: ' + error.message);
+    } finally {
+      setRemovingSubscription(false);
+    }
+  };
+
+  const hasActiveSubscription = user.has_active_subscription || user.hasActiveSubscription;
+  const subscriptionEndDate = user.subscription_end_date || user.subscriptionEndDate;
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-white rounded-lg p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+        <div className="flex justify-between items-center mb-6">
+          <h3 className="text-2xl font-semibold text-gray-900">
+            💳 Управление подпиской
+          </h3>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 text-2xl"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="space-y-6">
+          {/* Текущий статус */}
+          <div className="bg-gray-50 p-4 rounded-lg">
+            <h4 className="text-sm font-medium text-gray-700 mb-2">Текущий статус</h4>
+            <p className="text-gray-900">
+              {hasActiveSubscription ? (
+                <span className="text-green-600">
+                  ✅ Активна до {formatSubscriptionDate()}
+                </span>
+              ) : (
+                <span className="text-gray-400">❌ Неактивна</span>
+              )}
+            </p>
+          </div>
+
+          {/* Изменение подписки */}
+          <div>
+            <h4 className="text-lg font-semibold text-gray-900 mb-4">Изменить подписку</h4>
+            <div className="grid grid-cols-2 gap-4 mb-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Часы</label>
+                <input
+                  type="number"
+                  value={subscriptionHours}
+                  onChange={(e) => setSubscriptionHours(parseInt(e.target.value) || 0)}
+                  className="input-field"
+                  min="-8760"
+                  max="8760"
+                  placeholder="0"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Дни</label>
+                <input
+                  type="number"
+                  value={subscriptionDays}
+                  onChange={(e) => setSubscriptionDays(parseInt(e.target.value) || 0)}
+                  className="input-field"
+                  min="-365"
+                  max="365"
+                  placeholder="0"
+                />
+              </div>
+            </div>
+            <p className="text-xs text-gray-500 mb-4">
+              Используйте положительные значения для добавления времени, отрицательные для сокращения
+            </p>
+            <button
+              onClick={handleUpdateSubscription}
+              disabled={updatingSubscription || (subscriptionHours === 0 && subscriptionDays === 0)}
+              className="btn-primary w-full"
+            >
+              {updatingSubscription ? '⏳ Обновление...' : '💾 Обновить подписку'}
+            </button>
+          </div>
+
+          {/* Удаление подписки */}
+          {hasActiveSubscription && (
+            <div className="border-t pt-4">
+              <h4 className="text-lg font-semibold text-gray-900 mb-4">Удалить подписку</h4>
+              <p className="text-sm text-gray-600 mb-4">
+                Это действие установит дату окончания подписки на текущую дату, что деактивирует подписку пользователя.
+              </p>
+              <button
+                onClick={handleRemoveSubscription}
+                disabled={removingSubscription}
+                className="btn-secondary bg-red-50 text-red-700 hover:bg-red-100 w-full"
+              >
+                {removingSubscription ? '⏳ Удаление...' : '🗑️ Удалить подписку'}
+              </button>
+            </div>
+          )}
+
+          {/* Кнопка закрытия */}
+          <div className="border-t pt-4">
+            <button
+              onClick={onClose}
+              className="btn-secondary w-full"
+            >
+              ✕ Закрыть
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Модальное окно полной информации о пользователе
+ * Отображает все данные верификации: адрес, документы, фото производства, фото изделий и т.д.
+ */
+const UserFullDetailsModal = ({ user, onClose }) => {
+  const [verificationData, setVerificationData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [selectedImage, setSelectedImage] = useState(null);
+
+  /**
+   * Загружает данные верификации для пользователя
+   */
+  useEffect(() => {
+    const loadVerificationData = async () => {
+      if (user.role !== 'manufacturer') {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        // Получаем все заявки на верификацию и ищем по user_id
+        const requests = await getVerificationRequests('all');
+        const userVerification = requests.find(req => req.user_id === user.id || req.userId === user.id);
+        
+        if (userVerification) {
+          // Парсим документы
+          let documents = {};
+          try {
+            if (typeof userVerification.documents === 'string') {
+              documents = JSON.parse(userVerification.documents);
+            } else {
+              documents = userVerification.documents || {};
+            }
+          } catch (e) {
+            console.error('Ошибка парсинга документов:', e);
+          }
+
+          setVerificationData({
+            ...userVerification,
+            documents
+          });
+        }
+      } catch (error) {
+        console.error('Ошибка загрузки данных верификации:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadVerificationData();
+  }, [user]);
+
+  /**
+   * Парсит документы из JSON строки
+   */
+  const parseDocuments = (documents) => {
+    if (!documents) return {};
+    if (typeof documents === 'string') {
+      try {
+        return JSON.parse(documents);
+      } catch (e) {
+        return {};
+      }
+    }
+    return documents;
+  };
+
+  const docs = verificationData ? parseDocuments(verificationData.documents) : {};
+
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={onClose}>
+      <div className="bg-white rounded-lg p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="flex justify-between items-center mb-6">
+          <h3 className="text-2xl font-semibold text-gray-900">
+            📋 Подробная информация: {user.name || user.manufacturerName || 'Пользователь'}
+          </h3>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 text-2xl"
+          >
+            ×
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="flex items-center justify-center py-12">
+            <div className="text-center">
+              <div className="w-8 h-8 animate-spin border-4 border-blue-200 border-t-blue-600 rounded-full mx-auto mb-4"></div>
+              <p className="text-gray-600">Загрузка данных...</p>
+            </div>
+          </div>
+        ) : !verificationData ? (
+          <div className="text-center py-12 text-gray-500">
+            <div className="text-6xl mb-4">📋</div>
+            <h3 className="text-lg font-medium text-gray-900 mb-2">
+              Данные верификации не найдены
+            </h3>
+            <p className="text-gray-600">
+              У этого производителя нет данных верификации
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Основная информация */}
+            <div className="bg-gray-50 p-4 rounded-lg">
+              <h4 className="text-lg font-semibold text-gray-900 mb-4">👤 Основная информация</h4>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Название производителя</label>
+                  <p className="text-gray-900">{verificationData.manufacturerName || verificationData.manufacturer_name || 'Не указано'}</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                  <p className="text-gray-900">{verificationData.email || 'Не указано'}</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Телефон</label>
+                  <p className="text-gray-900">{verificationData.phone || 'Не указано'}</p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Компания</label>
+                  <p className="text-gray-900">{verificationData.company || 'Не указано'}</p>
+                </div>
+                {verificationData.address && (
+                  <div className="col-span-2">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Адрес</label>
+                    <p className="text-gray-900">{verificationData.address}</p>
+                  </div>
+                )}
+                {verificationData.description && (
+                  <div className="col-span-2">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Описание</label>
+                    <p className="text-gray-900">{verificationData.description}</p>
+                  </div>
+                )}
+                {verificationData.experience && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Опыт работы</label>
+                    <p className="text-gray-900">{verificationData.experience}</p>
+                  </div>
+                )}
+                {verificationData.employees && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Количество работников</label>
+                    <p className="text-gray-900">{verificationData.employees}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Документы */}
+            {(docs.innUrl || docs.certificateUrl) && (
+              <div className="border-t pt-4">
+                <h4 className="text-lg font-semibold text-gray-900 mb-4">📄 Документы</h4>
+                <div className="grid grid-cols-2 gap-4">
+                  {docs.innUrl && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">ИНН</label>
+                      <a
+                        href={docs.innUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block"
+                      >
+                        <img
+                          src={docs.innUrl}
+                          alt="ИНН"
+                          className="w-full h-48 object-cover rounded-lg border border-gray-200 hover:border-blue-500 transition-colors cursor-pointer"
+                          onClick={() => setSelectedImage(docs.innUrl)}
+                        />
+                      </a>
+                    </div>
+                  )}
+                  {docs.certificateUrl && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">Свидетельство о регистрации</label>
+                      <a
+                        href={docs.certificateUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block"
+                      >
+                        <img
+                          src={docs.certificateUrl}
+                          alt="Свидетельство"
+                          className="w-full h-48 object-cover rounded-lg border border-gray-200 hover:border-blue-500 transition-colors cursor-pointer"
+                          onClick={() => setSelectedImage(docs.certificateUrl)}
+                        />
+                      </a>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Фото производства */}
+            {docs.photoUrls && docs.photoUrls.length > 0 && (
+              <div className="border-t pt-4">
+                <h4 className="text-lg font-semibold text-gray-900 mb-4">🏭 Фото производства</h4>
+                <div className="grid grid-cols-3 gap-4">
+                  {docs.photoUrls.map((photoUrl, index) => (
+                    <a
+                      key={index}
+                      href={photoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block"
+                    >
+                      <img
+                        src={photoUrl}
+                        alt={`Фото производства ${index + 1}`}
+                        className="w-full h-48 object-cover rounded-lg border border-gray-200 hover:border-blue-500 transition-colors cursor-pointer"
+                        onClick={() => setSelectedImage(photoUrl)}
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Фото изделий (портфолио) */}
+            {docs.portfolioUrls && docs.portfolioUrls.length > 0 && (
+              <div className="border-t pt-4">
+                <h4 className="text-lg font-semibold text-gray-900 mb-4">🎨 Портфолио (фото изделий)</h4>
+                <div className="grid grid-cols-3 gap-4">
+                  {docs.portfolioUrls.map((portfolioUrl, index) => (
+                    <a
+                      key={index}
+                      href={portfolioUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block"
+                    >
+                      <img
+                        src={portfolioUrl}
+                        alt={`Портфолио ${index + 1}`}
+                        className="w-full h-48 object-cover rounded-lg border border-gray-200 hover:border-blue-500 transition-colors cursor-pointer"
+                        onClick={() => setSelectedImage(portfolioUrl)}
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Банковские реквизиты */}
+            {docs.bank_details && (
+              <div className="border-t pt-4">
+                <h4 className="text-lg font-semibold text-gray-900 mb-4">💳 Банковские реквизиты</h4>
+                <div className="bg-gray-50 p-4 rounded-lg">
+                  <pre className="text-sm text-gray-900 whitespace-pre-wrap">{docs.bank_details}</pre>
+                </div>
+              </div>
+            )}
+
+            {/* Статус верификации */}
+            <div className="border-t pt-4">
+              <h4 className="text-lg font-semibold text-gray-900 mb-4">✅ Статус верификации</h4>
+              <div className="flex items-center gap-2">
+                <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-medium ${
+                  verificationData.status === 'approved'
+                    ? 'bg-green-100 text-green-800'
+                    : verificationData.status === 'rejected'
+                    ? 'bg-red-100 text-red-800'
+                    : 'bg-yellow-100 text-yellow-800'
+                }`}>
+                  {verificationData.status === 'approved' ? '✅ Одобрено' : 
+                   verificationData.status === 'rejected' ? '❌ Отклонено' : 
+                   '⏳ Ожидает рассмотрения'}
+                </span>
+                {verificationData.submitted_at && (
+                  <span className="text-sm text-gray-500">
+                    Подано: {new Date(verificationData.submitted_at).toLocaleDateString('ru-RU')}
+                  </span>
+                )}
+              </div>
+              {verificationData.rejection_reason && (
+                <div className="mt-2 p-3 bg-red-50 rounded-lg">
+                  <p className="text-sm text-red-800">
+                    <strong>Причина отклонения:</strong> {verificationData.rejection_reason}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {/* Кнопка закрытия */}
+            <div className="border-t pt-4">
+              <button
+                onClick={onClose}
+                className="btn-secondary w-full"
+              >
+                ✕ Закрыть
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Модальное окно для просмотра изображения в полном размере */}
+        {selectedImage && (
+          <div
+            className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-[60] p-4"
+            onClick={() => setSelectedImage(null)}
+          >
+            <button
+              className="absolute top-4 right-4 text-white text-3xl hover:text-gray-300"
+              onClick={() => setSelectedImage(null)}
+            >
+              ×
+            </button>
+            <img
+              src={selectedImage}
+              alt="Полноразмерное изображение"
+              className="max-w-full max-h-[90vh] object-contain rounded-lg"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 };

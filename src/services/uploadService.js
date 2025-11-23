@@ -101,8 +101,11 @@ export const uploadChatFile = async (file) => {
       }
     });
 
+    // API возвращает данные в формате { success: true, data: {...}, message: "..." }
+    const responseData = response.data.data || response.data;
+
     console.log('✅ Файл для чата загружен');
-    return response.data;
+    return { data: responseData, url: responseData.url };
   } catch (error) {
     console.error('❌ Ошибка загрузки файла для чата:', error);
     throw new Error(handleApiError(error, 'Не удалось загрузить файл'));
@@ -121,17 +124,16 @@ export const uploadOrderImages = async (imageFiles) => {
     for (let i = 0; i < imageFiles.length; i++) {
       formData.append('images', imageFiles[i]);
     }
-
+    
     const response = await api.post('/uploads/order-images', formData, {
       headers: {
         'Content-Type': 'multipart/form-data'
       }
     });
 
-    console.log('✅ Изображения для заказа загружены');
+    // Interceptor возвращает response.data, который уже содержит { success: true, data: {...}, message: "..." }
     return response.data;
   } catch (error) {
-    console.error('❌ Ошибка загрузки изображений для заказа:', error);
     throw new Error(handleApiError(error, 'Не удалось загрузить изображения для заказа'));
   }
 };

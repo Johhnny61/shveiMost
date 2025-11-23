@@ -17,7 +17,6 @@ const CreateOrderForm = ({ onSuccess, onCancel }) => {
     description: '',
     budget: '',
     deadline: '',
-    region: 'Бишкек',
     priority: 'normal'
   });
   
@@ -272,29 +271,6 @@ const CreateOrderForm = ({ onSuccess, onCancel }) => {
               disabled={loading}
               min={new Date().toISOString().split('T')[0]}
             />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Регион
-            </label>
-            <select
-              name="region"
-              className="input-field"
-              value={formData.region}
-              onChange={handleChange}
-              disabled={loading}
-            >
-              <option value="Бишкек">Бишкек</option>
-              <option value="Ош">Ош</option>
-              <option value="Чуйская область">Чуйская область</option>
-              <option value="Ошская область">Ошская область</option>
-              <option value="Иссык-Кульская область">Иссык-Кульская область</option>
-              <option value="Нарынская область">Нарынская область</option>
-              <option value="Таласская область">Таласская область</option>
-              <option value="Джалал-Абадская область">Джалал-Абадская область</option>
-              <option value="Баткенская область">Баткенская область</option>
-            </select>
           </div>
 
           <div>

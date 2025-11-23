@@ -52,13 +52,19 @@ api.interceptors.response.use(
     const originalRequest = error.config;
 
     // Если 401 ошибка и это не повторный запрос
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // НЕ пытаемся обновить токен для запросов на логин/регистрацию/обновление токена
+    const isAuthRequest = originalRequest?.url?.includes('/auth/login') || 
+                          originalRequest?.url?.includes('/auth/register') ||
+                          originalRequest?.url?.includes('/auth/refresh');
+    
+    if (error.response?.status === 401 && !originalRequest._retry && !isAuthRequest) {
       originalRequest._retry = true;
 
       try {
         const refreshToken = localStorage.getItem('refreshToken');
         if (!refreshToken) {
-          throw new Error('Нет refresh токена');
+          // Если нет refresh токена, просто возвращаем оригинальную ошибку
+          return Promise.reject(error);
         }
 
         // Пытаемся обновить токен
@@ -80,7 +86,7 @@ api.interceptors.response.use(
         localStorage.removeItem('refreshToken');
         localStorage.removeItem('user');
         
-        // Перенаправляем на страницу входа
+        // Перенаправляем на страницу входа только если мы не на странице логина
         if (window.location.pathname !== '/login') {
           window.location.href = '/login';
         }

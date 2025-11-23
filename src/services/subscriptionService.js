@@ -29,12 +29,27 @@ export const getSubscriptionStatus = async () => {
  */
 export const submitPaymentRequest = async (paymentData) => {
   try {
-    const response = await api.post('/payments/request', paymentData);
+    // Отправляем только необходимые поля для backend
+    // Преобразуем amount в целое число, так как валидация требует isInt
+    const requestData = {
+      amount: parseInt(paymentData.amount, 10),
+      period: paymentData.period,
+      receiptUrl: paymentData.receiptUrl,
+      receiptFileName: paymentData.receiptFileName
+    };
+    
+    console.log('📤 Отправка данных на backend:', requestData);
+    
+    const response = await api.post('/payments/request', requestData);
     
     console.log('✅ Заявка на оплату отправлена');
     return response.data;
   } catch (error) {
     console.error('❌ Ошибка отправки заявки на оплату:', error);
+    // Выводим детали ошибки валидации, если они есть
+    if (error.response?.data?.details) {
+      console.error('❌ Детали ошибки валидации:', error.response.data.details);
+    }
     throw new Error(handleApiError(error, 'Не удалось отправить заявку на оплату'));
   }
 };
@@ -296,7 +311,7 @@ export const getPaymentRequests = async () => {
  */
 export const approvePayment = async (requestId, notes = '') => {
   try {
-    const response = await api.put(`/payments/approve/${requestId}`, { notes });
+    const response = await api.put(`/payments/requests/${requestId}/approve`, { notes });
     
     console.log('✅ Заявка на оплату одобрена');
     return response.data;
@@ -314,7 +329,7 @@ export const approvePayment = async (requestId, notes = '') => {
  */
 export const rejectPayment = async (requestId, reason) => {
   try {
-    const response = await api.put(`/payments/reject/${requestId}`, { 
+    const response = await api.put(`/payments/requests/${requestId}/reject`, { 
       rejectionReason: reason 
     });
     
@@ -389,6 +404,60 @@ export const getSubscriptionPlans = () => {
 };
 
 /**
- * Алиас для submitPaymentRequest (для совместимости)
+ * Подает заявку на оплату подписки с загрузкой чека
+ * @param {string} userId - ID пользователя (не используется, берется из токена)
+ * @param {Object} paymentData - Данные оплаты
+ * @param {File} receiptFile - Файл чека (опционально)
+ * @returns {Promise<Object>} Созданная заявка
  */
-export const submitPayment = submitPaymentRequest;
+export const submitPayment = async (userId, paymentData, receiptFile = null) => {
+  try {
+    // Если есть файл чека, загружаем его сначала
+    if (receiptFile) {
+      const uploadResponse = await uploadPaymentReceipt(receiptFile);
+      console.log('📤 Ответ загрузки чека:', uploadResponse);
+      
+      // Backend возвращает { success: true, data: { url, fileName, ... }, message: "..." }
+      // uploadResponse уже содержит response.data, который имеет структуру { success: true, data: {...}, message: "..." }
+      const uploadData = uploadResponse.data || uploadResponse;
+      const receiptUrl = uploadData.url || uploadData.data?.url;
+      const receiptFileName = uploadData.fileName || uploadData.data?.fileName || receiptFile.name;
+      
+      console.log('📄 Извлеченные данные:', { receiptUrl, receiptFileName, uploadData });
+      
+      if (!receiptUrl) {
+        console.error('❌ Не удалось извлечь URL. Полный ответ:', JSON.stringify(uploadResponse, null, 2));
+        throw new Error('Не удалось получить URL загруженного файла');
+      }
+      
+      // Добавляем URL и имя файла в данные оплаты
+      paymentData.receiptUrl = receiptUrl;
+      paymentData.receiptFileName = receiptFileName;
+    }
+    
+    // Проверяем наличие всех обязательных полей
+    if (!paymentData.amount) {
+      throw new Error('Сумма оплаты не указана');
+    }
+    if (!paymentData.period) {
+      throw new Error('Период подписки не указан');
+    }
+    if (!paymentData.receiptUrl) {
+      throw new Error('URL чека не получен');
+    }
+    
+    console.log('📤 Отправка заявки на оплату:', {
+      amount: paymentData.amount,
+      amountType: typeof paymentData.amount,
+      period: paymentData.period,
+      receiptUrl: paymentData.receiptUrl,
+      receiptFileName: paymentData.receiptFileName
+    });
+    
+    // Отправляем заявку на оплату
+    return await submitPaymentRequest(paymentData);
+  } catch (error) {
+    console.error('❌ Ошибка отправки заявки на оплату:', error);
+    throw error;
+  }
+};

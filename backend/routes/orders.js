@@ -46,7 +46,11 @@ router.get('/', [
   expressQuery('offset')
     .optional()
     .isInt({ min: 0 })
-    .withMessage('Смещение должно быть неотрицательным')
+    .withMessage('Смещение должно быть неотрицательным'),
+  expressQuery('myOrders')
+    .optional()
+    .isIn(['true', 'false'])
+    .withMessage('myOrders должен быть true или false')
 ], catchAsync(async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -56,7 +60,7 @@ router.get('/', [
     });
   }
 
-  const { status = 'all', category, limit = 50, offset = 0 } = req.query;
+  const { status = 'all', category, limit = 50, offset = 0, myOrders } = req.query;
   const { role, id: userId } = req.user;
 
   let baseQuery = `
@@ -84,14 +88,26 @@ router.get('/', [
     conditions.push(`o.customer_id = $${++paramCount}`);
     params.push(userId);
   } else if (role === 'manufacturer' || role === 'tester_manufacturer') {
-    // Производитель видит открытые заказы и заказы где он выбран исполнителем
+    // Если запрашиваются только мои заказы (myOrders=true), показываем только заказы где производитель выбран исполнителем
+    // И исключаем открытые заказы (показываем только те, что в работе или завершены)
+    const isMyOrdersRequest = myOrders === 'true' || myOrders === true || myOrders === 'True';
+    
+    if (isMyOrdersRequest) {
+      conditions.push(`o.selected_manufacturer_id = $${++paramCount}`);
+      params.push(userId);
+      // Исключаем открытые заказы - показываем только те, что в работе или завершены
+      conditions.push(`o.status != 'open'`);
+    } else {
+      // Иначе производитель видит открытые заказы и заказы где он выбран исполнителем
     conditions.push(`(o.status = 'open' OR o.selected_manufacturer_id = $${++paramCount})`);
     params.push(userId);
+    }
   }
   // Администратор видит все заказы (условие не добавляется)
 
   // Фильтрация по статусу
-  if (status !== 'all') {
+  // Если myOrders=true, не применяем фильтр по статусу из query, так как уже есть фильтр status != 'open'
+  if (status !== 'all' && !(myOrders === 'true' || myOrders === true)) {
     conditions.push(`o.status = $${++paramCount}`);
     params.push(status);
   }
@@ -125,9 +141,19 @@ router.get('/', [
 
   const countResult = await query(countQuery, params.slice(0, -2)); // Убираем LIMIT и OFFSET
 
-  const orders = result.rows.map(order => ({
+  const orders = result.rows.map(order => {
+    // Фильтруем пустые и невалидные URL изображений
+    const imageUrls = Array.isArray(order.image_urls) 
+      ? order.image_urls.filter(url => {
+          // Строгая проверка: только строки, не пустые, не объекты
+          return url && typeof url === 'string' && typeof url !== 'object' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]';
+        })
+      : [];
+    
+    return {
     ...order,
-    imageUrls: order.image_urls || [],
+      imageUrls,
+      images: imageUrls, // Для обратной совместимости
     tags: order.tags || [],
     createdAt: order.created_at,
     updatedAt: order.updated_at,
@@ -137,7 +163,8 @@ router.get('/', [
     lastMessageAt: order.last_message_at,
     unreadCount: order.unread_count || 0,
     responseCount: order.response_count || 0
-  }));
+    };
+  });
 
   res.json(createSuccessResponse({
     orders,
@@ -179,10 +206,6 @@ router.post('/', requireRoles(['customer', 'admin', 'tester_customer']), [
     .optional()
     .isLength({ max: 255 })
     .withMessage('Ткань слишком длинная'),
-  body('region')
-    .optional()
-    .isLength({ max: 100 })
-    .withMessage('Регион слишком длинный'),
   body('priority')
     .optional()
     .isIn(['low', 'normal', 'high'])
@@ -212,22 +235,70 @@ router.post('/', requireRoles(['customer', 'admin', 'tester_customer']), [
     budget,
     deadline,
     fabric,
-    region,
     priority = 'normal',
     tags = [],
-    imageUrls = []
+    imageUrls = [],
+    customer_id,
+    selected_manufacturer_id
   } = req.body;
+
+  // Фильтруем пустые и невалидные URL изображений
+  const validImageUrls = Array.isArray(imageUrls) 
+    ? imageUrls.filter(url => {
+        // Строгая проверка: только строки, не пустые, не объекты
+        if (!url) return false;
+        if (typeof url === 'object' && url !== null) return false;
+        if (typeof url !== 'string') return false;
+        const trimmed = url.trim();
+        return trimmed.length > 0 && trimmed !== '{}' && trimmed !== '[]' && trimmed !== '[object Object]';
+      })
+    : [];
+
+  // Определяем заказчика: если админ указал customer_id, используем его, иначе текущего пользователя
+  let finalCustomerId = req.user.id;
+  let finalCustomerName = req.user.name;
+
+  if (req.user.role === 'admin' && customer_id) {
+    // Админ может указать другого заказчика
+    const customerCheck = await query('SELECT id, name, email, role FROM users WHERE id = $1', [customer_id]);
+    if (customerCheck.rows.length === 0) {
+      throw new AppError('Заказчик не найден', 404);
+    }
+    if (!['customer', 'tester_customer', 'admin'].includes(customerCheck.rows[0].role)) {
+      throw new AppError('Пользователь не является заказчиком', 400);
+    }
+    finalCustomerId = customer_id;
+    finalCustomerName = customerCheck.rows[0].name || customerCheck.rows[0].email;
+  }
+
+  // Определяем производителя, если указан
+  let finalManufacturerId = null;
+  let finalManufacturerName = null;
+  let finalStatus = 'open';
+
+  if (selected_manufacturer_id && req.user.role === 'admin') {
+    const manufacturerCheck = await query('SELECT id, name, email, role FROM users WHERE id = $1', [selected_manufacturer_id]);
+    if (manufacturerCheck.rows.length === 0) {
+      throw new AppError('Производитель не найден', 404);
+    }
+    if (!['manufacturer', 'tester_manufacturer', 'admin'].includes(manufacturerCheck.rows[0].role)) {
+      throw new AppError('Пользователь не является производителем', 400);
+    }
+    finalManufacturerId = selected_manufacturer_id;
+    finalManufacturerName = manufacturerCheck.rows[0].name || manufacturerCheck.rows[0].email;
+    finalStatus = 'in_progress'; // Если назначен производитель, статус меняется на in_progress
+  }
 
   const result = await query(`
     INSERT INTO orders (
       customer_id, customer_name, title, category, quantity, 
-      description, budget, deadline, fabric, region, priority, 
-      tags, image_urls, status
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      description, budget, deadline, fabric, priority, 
+      tags, image_urls, status, selected_manufacturer_id, selected_manufacturer_name, work_started_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
     RETURNING *
   `, [
-    req.user.id,
-    req.user.name,
+    finalCustomerId,
+    finalCustomerName,
     title,
     category,
     parseInt(quantity),
@@ -235,18 +306,32 @@ router.post('/', requireRoles(['customer', 'admin', 'tester_customer']), [
     budget ? parseInt(budget) : null,
     deadline || null,
     fabric || null,
-    region || null,
     priority,
     tags,
-    imageUrls,
-    'open'
+    validImageUrls,
+    finalStatus,
+    finalManufacturerId,
+    finalManufacturerName,
+    finalManufacturerId ? new Date() : null
   ]);
 
   const order = result.rows[0];
 
+  // Фильтруем пустые и невалидные URL изображений
+  const orderImageUrls = Array.isArray(order.image_urls) 
+    ? order.image_urls.filter(url => {
+        // Строгая проверка: только строки, не пустые, не объекты
+        if (!url) return false;
+        if (typeof url !== 'string') return false;
+        if (typeof url === 'object' && url !== null) return false;
+        const trimmed = url.trim();
+        return trimmed.length > 0 && trimmed !== '{}' && trimmed !== '[]';
+      })
+    : [];
   res.status(201).json(createSuccessResponse({
     ...order,
-    imageUrls: order.image_urls || [],
+    imageUrls: orderImageUrls,
+    images: orderImageUrls, // Для обратной совместимости
     tags: order.tags || [],
     createdAt: order.created_at,
     updatedAt: order.updated_at
@@ -320,9 +405,17 @@ router.get('/:id', [
     ORDER BY r.submitted_at DESC
   `, [id]);
 
+  // Фильтруем пустые и невалидные URL изображений
+  const imageUrls = Array.isArray(order.image_urls) 
+    ? order.image_urls.filter(url => {
+        // Строгая проверка: только строки, не пустые, не объекты
+        return url && typeof url === 'string' && typeof url !== 'object' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]';
+      })
+    : [];
   res.json(createSuccessResponse({
     ...order,
-    imageUrls: order.image_urls || [],
+    imageUrls,
+    images: imageUrls, // Для обратной совместимости
     tags: order.tags || [],
     createdAt: order.created_at,
     updatedAt: order.updated_at,
@@ -337,91 +430,9 @@ router.get('/:id', [
 }));
 
 /**
- * POST /api/orders/:id/responses
- * Создание отклика на заказ (только верифицированные производители)
- */
-router.post('/:id/responses', verifiedManufacturerOnly, [
-  param('id')
-    .isUUID()
-    .withMessage('Неверный ID заказа'),
-  body('proposedPrice')
-    .isInt({ min: 1 })
-    .withMessage('Предложенная цена должна быть положительным числом'),
-  body('proposedDeadline')
-    .isLength({ min: 1, max: 255 })
-    .withMessage('Предложенный срок должен содержать от 1 до 255 символов'),
-  body('message')
-    .optional()
-    .isLength({ max: 1000 })
-    .withMessage('Сообщение не должно превышать 1000 символов')
-], catchAsync(async (req, res) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      error: 'Ошибка валидации данных',
-      details: errors.array()
-    });
-  }
-
-  const { id } = req.params;
-  const { proposedPrice, proposedDeadline, message = '' } = req.body;
-
-  // Проверяем существование заказа и его статус
-  const orderResult = await query(
-    'SELECT status, customer_id FROM orders WHERE id = $1',
-    [id]
-  );
-
-  if (orderResult.rows.length === 0) {
-    throw new AppError('Заказ не найден', 404);
-  }
-
-  const order = orderResult.rows[0];
-
-  if (order.status !== 'open') {
-    throw new AppError('На этот заказ нельзя оставлять отклики', 400);
-  }
-
-  if (order.customer_id === req.user.id) {
-    throw new AppError('Нельзя откликнуться на собственный заказ', 400);
-  }
-
-  // Проверяем существующий отклик
-  const existingResponse = await query(
-    'SELECT id FROM order_responses WHERE order_id = $1 AND manufacturer_id = $2',
-    [id, req.user.id]
-  );
-
-  if (existingResponse.rows.length > 0) {
-    throw new AppError('Вы уже оставили отклик на этот заказ', 409);
-  }
-
-  // Создаем отклик
-  const result = await query(`
-    INSERT INTO order_responses (
-      order_id, manufacturer_id, manufacturer_name, company,
-      proposed_price, proposed_deadline, message
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7)
-    RETURNING *
-  `, [
-    id,
-    req.user.id,
-    req.user.name,
-    req.user.company || null,
-    parseInt(proposedPrice),
-    proposedDeadline,
-    message
-  ]);
-
-  res.status(201).json(createSuccessResponse({
-    ...result.rows[0],
-    submittedAt: result.rows[0].submitted_at
-  }, 'Отклик успешно отправлен'));
-}));
-
-/**
  * PUT /api/orders/:id/select-manufacturer
  * Выбор производителя для выполнения заказа (только заказчики)
+ * ВАЖНО: Этот роут должен быть ПЕРЕД PUT /:id, иначе он не будет работать
  */
 router.put('/:id/select-manufacturer', [
   param('id')
@@ -509,9 +520,21 @@ router.put('/:id/select-manufacturer', [
     return updateResult.rows[0];
   });
 
+  // Фильтруем пустые и невалидные URL изображений
+  const orderImageUrls = Array.isArray(result.image_urls) 
+    ? result.image_urls.filter(url => {
+        // Строгая проверка: только строки, не пустые, не объекты
+        if (!url) return false;
+        if (typeof url !== 'string') return false;
+        if (typeof url === 'object' && url !== null) return false;
+        const trimmed = url.trim();
+        return trimmed.length > 0 && trimmed !== '{}' && trimmed !== '[]';
+      })
+    : [];
   res.json(createSuccessResponse({
     ...result,
-    imageUrls: result.image_urls || [],
+    imageUrls: orderImageUrls,
+    images: orderImageUrls, // Для обратной совместимости
     tags: result.tags || []
   }, 'Производитель успешно выбран'));
 }));
@@ -519,6 +542,7 @@ router.put('/:id/select-manufacturer', [
 /**
  * PUT /api/orders/:id/status
  * Обновление статуса заказа
+ * ВАЖНО: Этот роут должен быть ПЕРЕД PUT /:id, иначе он не будет работать
  */
 router.put('/:id/status', [
   param('id')
@@ -587,9 +611,21 @@ router.put('/:id/status', [
     RETURNING *
   `, updateValues);
 
+  // Фильтруем пустые и невалидные URL изображений
+  const imageUrls = Array.isArray(result.rows[0].image_urls) 
+    ? result.rows[0].image_urls.filter(url => {
+        // Строгая проверка: только строки, не пустые, не объекты
+        if (!url) return false;
+        if (typeof url !== 'string') return false;
+        if (typeof url === 'object' && url !== null) return false;
+        const trimmed = url.trim();
+        return trimmed.length > 0 && trimmed !== '{}' && trimmed !== '[]';
+      })
+    : [];
   res.json(createSuccessResponse({
     ...result.rows[0],
-    imageUrls: result.rows[0].image_urls || [],
+    imageUrls,
+    images: imageUrls, // Для обратной совместимости
     tags: result.rows[0].tags || []
   }, 'Статус заказа обновлен'));
 }));
@@ -597,6 +633,7 @@ router.put('/:id/status', [
 /**
  * PUT /api/orders/:id/production-status
  * Обновление производственного статуса (только производители)
+ * ВАЖНО: Этот роут должен быть ПЕРЕД PUT /:id, иначе он не будет работать
  */
 router.put('/:id/production-status', manufacturerOnly, [
   param('id')
@@ -619,11 +656,11 @@ router.put('/:id/production-status', manufacturerOnly, [
   }
 
   const { id } = req.params;
-  let { productionStatus } = req.body;
+  const { productionStatus } = req.body;
 
   // Проверяем права доступа
   const orderResult = await query(
-    'SELECT selected_manufacturer_id, status FROM orders WHERE id = $1',
+    'SELECT selected_manufacturer_id FROM orders WHERE id = $1',
     [id]
   );
 
@@ -633,34 +670,416 @@ router.put('/:id/production-status', manufacturerOnly, [
 
   const order = orderResult.rows[0];
 
-  if (order.selected_manufacturer_id !== req.user.id && req.user.role !== 'admin') {
-    throw new AppError('Только выбранный производитель может обновлять производственный статус', 403);
-  }
-
-  if (order.status !== 'in_progress') {
-    throw new AppError('Производственный статус можно обновлять только для заказов в работе', 400);
-  }
-
-  // Автоматический переход на "ожидание подтверждения" при отправке
-  if (productionStatus === 'shipped') {
-    productionStatus = 'awaiting_confirmation';
+  if (order.selected_manufacturer_id !== req.user.id) {
+    throw new AppError('У вас нет прав для обновления производственного статуса этого заказа', 403);
   }
 
   const result = await query(`
     UPDATE orders 
-    SET 
-      production_status = $2,
-      production_status_updated_at = CURRENT_TIMESTAMP,
-      updated_at = CURRENT_TIMESTAMP
-    WHERE id = $1
+    SET production_status = $1, updated_at = CURRENT_TIMESTAMP
+    WHERE id = $2
     RETURNING *
-  `, [id, productionStatus]);
+  `, [productionStatus, id]);
 
+  // Фильтруем пустые и невалидные URL изображений
+  const imageUrls = Array.isArray(result.rows[0].image_urls) 
+    ? result.rows[0].image_urls.filter(url => {
+        // Строгая проверка: только строки, не пустые, не объекты
+        if (!url) return false;
+        if (typeof url !== 'string') return false;
+        if (typeof url === 'object' && url !== null) return false;
+        const trimmed = url.trim();
+        return trimmed.length > 0 && trimmed !== '{}' && trimmed !== '[]';
+      })
+    : [];
   res.json(createSuccessResponse({
     ...result.rows[0],
-    imageUrls: result.rows[0].image_urls || [],
+    imageUrls,
+    images: imageUrls, // Для обратной совместимости
     tags: result.rows[0].tags || []
   }, 'Производственный статус обновлен'));
+}));
+
+/**
+ * PUT /api/orders/:id
+ * Обновление заказа (админ или заказчик своего заказа)
+ */
+router.put('/:id', [
+  param('id')
+    .isUUID()
+    .withMessage('Неверный ID заказа'),
+  body('title')
+    .optional()
+    .isLength({ min: 5, max: 255 })
+    .withMessage('Заголовок должен содержать от 5 до 255 символов'),
+  body('category')
+    .optional()
+    .isLength({ min: 2, max: 100 })
+    .withMessage('Категория должна содержать от 2 до 100 символов'),
+  body('quantity')
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage('Количество должно быть положительным числом'),
+  body('description')
+    .optional()
+    .isLength({ min: 10, max: 2000 })
+    .withMessage('Описание должно содержать от 10 до 2000 символов'),
+  body('budget')
+    .optional()
+    .isInt({ min: 0 })
+    .withMessage('Бюджет должен быть неотрицательным числом'),
+  body('deadline')
+    .optional()
+    .isLength({ max: 255 })
+    .withMessage('Срок выполнения слишком длинный'),
+  body('status')
+    .optional()
+    .isIn(['open', 'in_progress', 'completed', 'cancelled'])
+    .withMessage('Неверный статус заказа'),
+  body('imageUrls')
+    .optional()
+    .isArray()
+    .withMessage('URL изображений должны быть массивом')
+], catchAsync(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      error: 'Ошибка валидации данных',
+      details: errors.array()
+    });
+  }
+
+  const { id } = req.params;
+  const userId = req.user.id;
+  const userRole = req.user.role;
+  const {
+    title,
+    category,
+    quantity,
+    description,
+    budget,
+    deadline,
+    fabric,
+    priority,
+    tags,
+    imageUrls,
+    status,
+    customer_id,
+    selected_manufacturer_id
+  } = req.body;
+
+  // Проверяем существование заказа
+  const orderResult = await query(
+    'SELECT * FROM orders WHERE id = $1',
+    [id]
+  );
+
+  if (orderResult.rows.length === 0) {
+    throw new AppError('Заказ не найден', 404);
+  }
+
+  const order = orderResult.rows[0];
+
+  // Проверяем права доступа
+  const isAdmin = userRole === 'admin';
+  const isOrderOwner = order.customer_id === userId;
+
+  if (!isAdmin && !isOrderOwner) {
+    throw new AppError('У вас нет прав для редактирования этого заказа', 403);
+  }
+
+  // Заказчики могут редактировать только открытые заказы
+  if (!isAdmin && isOrderOwner && order.status !== 'open') {
+    throw new AppError('Можно редактировать только открытые заказы', 400);
+  }
+
+  // Только админ может изменять customer_id и selected_manufacturer_id
+  if (!isAdmin && (customer_id !== undefined || selected_manufacturer_id !== undefined)) {
+    throw new AppError('Только администратор может изменять заказчика и производителя', 403);
+  }
+
+  // Только админ может изменять статус напрямую (заказчики используют PUT /:id/status)
+  if (!isAdmin && status !== undefined && status !== order.status) {
+    throw new AppError('Используйте отдельный эндпоинт для изменения статуса', 400);
+  }
+
+  // Формируем объект обновления
+  const updateFields = [];
+  const updateValues = [];
+  let paramCount = 0;
+
+  if (title !== undefined) {
+    updateFields.push(`title = $${++paramCount}`);
+    updateValues.push(title);
+  }
+  if (category !== undefined) {
+    updateFields.push(`category = $${++paramCount}`);
+    updateValues.push(category);
+  }
+  if (quantity !== undefined) {
+    updateFields.push(`quantity = $${++paramCount}`);
+    updateValues.push(parseInt(quantity));
+  }
+  if (description !== undefined) {
+    updateFields.push(`description = $${++paramCount}`);
+    updateValues.push(description);
+  }
+  if (budget !== undefined) {
+    updateFields.push(`budget = $${++paramCount}`);
+    updateValues.push(budget ? parseInt(budget) : null);
+  }
+  if (deadline !== undefined) {
+    updateFields.push(`deadline = $${++paramCount}`);
+    updateValues.push(deadline || null);
+  }
+  if (fabric !== undefined) {
+    updateFields.push(`fabric = $${++paramCount}`);
+    updateValues.push(fabric || null);
+  }
+  if (priority !== undefined) {
+    updateFields.push(`priority = $${++paramCount}`);
+    updateValues.push(priority);
+  }
+  if (tags !== undefined) {
+    updateFields.push(`tags = $${++paramCount}`);
+    updateValues.push(tags);
+  }
+  if (imageUrls !== undefined) {
+    // Фильтруем пустые и невалидные URL изображений
+    const validImageUrls = Array.isArray(imageUrls) 
+      ? imageUrls.filter(url => {
+          // Строгая проверка: только строки, не пустые, не объекты
+          if (!url) return false;
+          if (typeof url === 'object' && url !== null) return false;
+          if (typeof url !== 'string') return false;
+          const trimmed = url.trim();
+          return trimmed.length > 0 && trimmed !== '{}' && trimmed !== '[]' && trimmed !== '[object Object]';
+        })
+      : [];
+    
+    updateFields.push(`image_urls = $${++paramCount}`);
+    updateValues.push(validImageUrls);
+  }
+  // Отслеживаем, был ли уже добавлен status, чтобы избежать двойного добавления
+  let statusAdded = false;
+  
+  if (status !== undefined) {
+    updateFields.push(`status = $${++paramCount}`);
+    updateValues.push(status);
+    statusAdded = true;
+  }
+  
+  // Обновляем customer_id и customer_name только если customer_id действительно изменился
+  if (customer_id !== undefined && customer_id !== null) {
+    // Проверяем, что customer_id это строка (не объект)
+    const customerIdStr = typeof customer_id === 'string' ? customer_id.trim() : String(customer_id).trim();
+    
+    // Нормализуем текущий customer_id для сравнения
+    const currentCustomerId = order.customer_id ? String(order.customer_id).trim() : null;
+    
+    // Если customer_id не пустой и действительно изменился
+    if (customerIdStr !== '' && currentCustomerId !== customerIdStr) {
+      // Проверяем существование пользователя-заказчика
+      const customerCheck = await query('SELECT id, role, name, email FROM users WHERE id = $1', [customerIdStr]);
+      if (customerCheck.rows.length === 0) {
+        throw new AppError('Заказчик не найден', 404);
+      }
+      if (!['customer', 'tester_customer', 'admin'].includes(customerCheck.rows[0].role)) {
+        throw new AppError('Пользователь не является заказчиком', 400);
+      }
+      
+      // Получаем имя заказчика ПЕРЕД добавлением в updateFields
+      const customerName = customerCheck.rows[0].name || customerCheck.rows[0].email;
+      if (!customerName || customerName.trim() === '') {
+        throw new AppError('Не удалось получить имя заказчика', 400);
+      }
+      
+      // Добавляем customer_id и customer_name вместе
+      updateFields.push(`customer_id = $${++paramCount}`);
+      updateValues.push(customerIdStr);
+      updateFields.push(`customer_name = $${++paramCount}`);
+      updateValues.push(customerName.trim());
+    }
+    // Если customer_id не изменился или пустой, не обновляем его
+  }
+  
+  if (selected_manufacturer_id !== undefined) {
+    if (selected_manufacturer_id === null || selected_manufacturer_id === '') {
+      // Снимаем назначение производителя
+      updateFields.push(`selected_manufacturer_id = NULL`);
+      updateFields.push(`selected_manufacturer_name = NULL`);
+      updateFields.push(`selected_response = NULL`);
+    } else {
+      // Проверяем существование пользователя-производителя
+      const manufacturerCheck = await query('SELECT id, role, name, email FROM users WHERE id = $1', [selected_manufacturer_id]);
+      if (manufacturerCheck.rows.length === 0) {
+        throw new AppError('Производитель не найден', 404);
+      }
+      if (!['manufacturer', 'tester_manufacturer', 'admin'].includes(manufacturerCheck.rows[0].role)) {
+        throw new AppError('Пользователь не является производителем', 400);
+      }
+      updateFields.push(`selected_manufacturer_id = $${++paramCount}`);
+      updateValues.push(selected_manufacturer_id);
+      // Обновляем имя производителя
+      const manufacturerName = manufacturerCheck.rows[0].name || manufacturerCheck.rows[0].email;
+      updateFields.push(`selected_manufacturer_name = $${++paramCount}`);
+      updateValues.push(manufacturerName);
+      // Если заказ был открыт и status еще не был добавлен, меняем статус на in_progress
+      if (order.status === 'open' && !statusAdded) {
+        updateFields.push(`status = 'in_progress'`);
+        updateFields.push(`work_started_at = CURRENT_TIMESTAMP`);
+        statusAdded = true;
+      }
+    }
+  }
+
+  if (updateFields.length === 0) {
+    throw new AppError('Нет полей для обновления', 400);
+  }
+
+  updateFields.push(`updated_at = CURRENT_TIMESTAMP`);
+  updateValues.push(id);
+
+  const result = await query(`
+    UPDATE orders 
+    SET ${updateFields.join(', ')}
+    WHERE id = $${++paramCount}
+    RETURNING *
+  `, updateValues);
+
+  // Фильтруем пустые и невалидные URL изображений
+  const orderImageUrls = Array.isArray(result.rows[0].image_urls) 
+    ? result.rows[0].image_urls.filter(url => url && typeof url === 'string' && url.trim().length > 0)
+    : [];
+  res.json(createSuccessResponse({
+    ...result.rows[0],
+    imageUrls: orderImageUrls,
+    images: orderImageUrls, // Для обратной совместимости
+    tags: result.rows[0].tags || [],
+    createdAt: result.rows[0].created_at,
+    updatedAt: result.rows[0].updated_at
+  }, 'Заказ успешно обновлен'));
+}));
+
+/**
+ * DELETE /api/orders/:id
+ * Удаление заказа (только админ)
+ */
+router.delete('/:id', adminOnly, [
+  param('id')
+    .isUUID()
+    .withMessage('Неверный ID заказа')
+], catchAsync(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      error: 'Ошибка валидации параметров',
+      details: errors.array()
+    });
+  }
+
+  const { id } = req.params;
+
+  // Проверяем существование заказа
+  const orderResult = await query(
+    'SELECT id FROM orders WHERE id = $1',
+    [id]
+  );
+
+  if (orderResult.rows.length === 0) {
+    throw new AppError('Заказ не найден', 404);
+  }
+
+  // Удаляем связанные отклики
+  await query('DELETE FROM order_responses WHERE order_id = $1', [id]);
+
+  // Удаляем заказ
+  await query('DELETE FROM orders WHERE id = $1', [id]);
+
+  res.json(createSuccessResponse(null, 'Заказ успешно удален'));
+}));
+
+/**
+ * POST /api/orders/:id/responses
+ * Создание отклика на заказ (только верифицированные производители)
+ */
+router.post('/:id/responses', verifiedManufacturerOnly, [
+  param('id')
+    .isUUID()
+    .withMessage('Неверный ID заказа'),
+  body('proposedPrice')
+    .isInt({ min: 1 })
+    .withMessage('Предложенная цена должна быть положительным числом'),
+  body('proposedDeadline')
+    .isLength({ min: 1, max: 255 })
+    .withMessage('Предложенный срок должен содержать от 1 до 255 символов'),
+  body('message')
+    .optional()
+    .isLength({ max: 1000 })
+    .withMessage('Сообщение не должно превышать 1000 символов')
+], catchAsync(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      error: 'Ошибка валидации данных',
+      details: errors.array()
+    });
+  }
+
+  const { id } = req.params;
+  const { proposedPrice, proposedDeadline, message = '' } = req.body;
+
+  // Проверяем существование заказа и его статус
+  const orderResult = await query(
+    'SELECT status, customer_id FROM orders WHERE id = $1',
+    [id]
+  );
+
+  if (orderResult.rows.length === 0) {
+    throw new AppError('Заказ не найден', 404);
+  }
+
+  const order = orderResult.rows[0];
+
+  if (order.status !== 'open') {
+    throw new AppError('На этот заказ нельзя оставлять отклики', 400);
+  }
+
+  if (order.customer_id === req.user.id) {
+    throw new AppError('Нельзя откликнуться на собственный заказ', 400);
+  }
+
+  // Проверяем существующий отклик
+  const existingResponse = await query(
+    'SELECT id FROM order_responses WHERE order_id = $1 AND manufacturer_id = $2',
+    [id, req.user.id]
+  );
+
+  if (existingResponse.rows.length > 0) {
+    throw new AppError('Вы уже оставили отклик на этот заказ', 409);
+  }
+
+  // Создаем отклик
+  const result = await query(`
+    INSERT INTO order_responses (
+      order_id, manufacturer_id, manufacturer_name, company,
+      proposed_price, proposed_deadline, message
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+    RETURNING *
+  `, [
+    id,
+    req.user.id,
+    req.user.name,
+    req.user.company || null,
+    parseInt(proposedPrice),
+    proposedDeadline,
+    message
+  ]);
+
+  res.status(201).json(createSuccessResponse({
+    ...result.rows[0],
+    submittedAt: result.rows[0].submitted_at
+  }, 'Отклик успешно отправлен'));
 }));
 
 /**
@@ -720,9 +1139,21 @@ router.post('/:id/confirm-completion', customerOnly, [
     return updateResult.rows[0];
   });
 
+  // Фильтруем пустые и невалидные URL изображений
+  const orderImageUrls = Array.isArray(result.image_urls) 
+    ? result.image_urls.filter(url => {
+        // Строгая проверка: только строки, не пустые, не объекты
+        if (!url) return false;
+        if (typeof url !== 'string') return false;
+        if (typeof url === 'object' && url !== null) return false;
+        const trimmed = url.trim();
+        return trimmed.length > 0 && trimmed !== '{}' && trimmed !== '[]';
+      })
+    : [];
   res.json(createSuccessResponse({
     ...result,
-    imageUrls: result.image_urls || [],
+    imageUrls: orderImageUrls,
+    images: orderImageUrls, // Для обратной совместимости
     tags: result.tags || []
   }, 'Заказ подтвержден заказчиком'));
 }));

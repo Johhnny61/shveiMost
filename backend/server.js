@@ -13,7 +13,6 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import morgan from 'morgan';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import { createServer } from 'http';
@@ -91,8 +90,7 @@ app.use(compression());
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Логирование запросов
-app.use(morgan('combined'));
+// Логирование запросов отключено (только ошибки в errorHandler)
 
 // Статические файлы для загруженных изображений
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -147,18 +145,14 @@ io.use(async (socket, next) => {
 });
 
 io.on('connection', (socket) => {
-  console.log('Пользователь подключился:', socket.id);
-  
   // Присоединение к комнате заказа для чата
   socket.on('join-order-chat', (orderId) => {
     socket.join(`order-${orderId}`);
-    console.log(`Пользователь присоединился к чату заказа: ${orderId}`);
   });
   
   // Покидание комнаты чата
   socket.on('leave-order-chat', (orderId) => {
     socket.leave(`order-${orderId}`);
-    console.log(`Пользователь покинул чат заказа: ${orderId}`);
   });
   
   // Отправка сообщения в чат
@@ -174,10 +168,6 @@ io.on('connection', (socket) => {
   // Уведомление об обновлении статуса заказа
   socket.on('order-status-update', (data) => {
     socket.to(`order-${data.orderId}`).emit('status-updated', data);
-  });
-  
-  socket.on('disconnect', () => {
-    console.log('Пользователь отключился:', socket.id);
   });
 });
 

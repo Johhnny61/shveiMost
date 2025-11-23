@@ -273,7 +273,7 @@ router.post('/logout', authMiddleware, catchAsync(async (req, res) => {
 router.get('/profile', authMiddleware, catchAsync(async (req, res) => {
   // Получаем актуальные данные пользователя
   const userResult = await query(
-    'SELECT id, email, name, phone, role, company, verified, has_active_subscription, subscription_end_date, verification_status, created_at, last_login_at FROM users WHERE id = $1',
+    'SELECT id, email, name, phone, role, company, verified, has_active_subscription, subscription_end_date, verification_status, customer_data, created_at, last_login_at FROM users WHERE id = $1',
     [req.user.id]
   );
 
@@ -282,8 +282,20 @@ router.get('/profile', authMiddleware, catchAsync(async (req, res) => {
   }
 
   const user = userResult.rows[0];
+  
+  // Парсим customer_data из JSONB
+  let customerData = null;
+  if (user.customer_data) {
+    try {
+      customerData = typeof user.customer_data === 'string' 
+        ? JSON.parse(user.customer_data) 
+        : user.customer_data;
+    } catch (e) {
+      console.error('Ошибка парсинга customer_data:', e);
+    }
+  }
 
-  res.json(createSuccessResponse({
+  const responseData = {
     id: user.id,
     email: user.email,
     name: user.name,
@@ -296,7 +308,23 @@ router.get('/profile', authMiddleware, catchAsync(async (req, res) => {
     verificationStatus: user.verification_status,
     createdAt: user.created_at,
     lastLoginAt: user.last_login_at
-  }, 'Профиль пользователя'));
+  };
+
+  // Добавляем customer_data и его поля на верхний уровень для удобства
+  if (customerData) {
+    responseData.customer_data = customerData;
+    if (customerData.monthlyRevenue) {
+      responseData.monthlyRevenue = customerData.monthlyRevenue;
+    }
+    if (customerData.sellingCategories) {
+      responseData.sellingCategories = customerData.sellingCategories;
+    }
+    if (customerData.marketplaceLink) {
+      responseData.marketplaceLink = customerData.marketplaceLink;
+    }
+  }
+
+  res.json(createSuccessResponse(responseData, 'Профиль пользователя'));
 }));
 
 /**
@@ -317,7 +345,29 @@ router.put('/profile', authMiddleware, [
   body('company')
     .optional()
     .isLength({ max: 200 })
-    .withMessage('Название компании не должно превышать 200 символов')
+    .withMessage('Название компании не должно превышать 200 символов'),
+  body('monthlyRevenue')
+    .optional()
+    .isString()
+    .withMessage('Месячный доход должен быть строкой'),
+  body('sellingCategories')
+    .optional()
+    .isArray()
+    .withMessage('Категории продаж должны быть массивом'),
+  body('marketplaceLink')
+    .optional({ nullable: true })
+    .custom((value) => {
+      if (value === null || value === '' || value === undefined) {
+        return true;
+      }
+      try {
+        new URL(value);
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .withMessage('Ссылка на маркетплейс должна быть валидным URL')
 ], catchAsync(async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -327,7 +377,7 @@ router.put('/profile', authMiddleware, [
     });
   }
 
-  const { name, phone, company } = req.body;
+  const { name, phone, company, monthlyRevenue, sellingCategories, marketplaceLink } = req.body;
   const updateFields = [];
   const updateValues = [];
   let paramCount = 0;
@@ -348,6 +398,31 @@ router.put('/profile', authMiddleware, [
     updateValues.push(company || null);
   }
 
+  // Дополнительные поля для заказчика (храним в JSONB)
+  const customerData = {};
+  if (monthlyRevenue !== undefined) {
+    customerData.monthlyRevenue = monthlyRevenue;
+  }
+  if (sellingCategories !== undefined) {
+    customerData.sellingCategories = sellingCategories;
+  }
+  if (marketplaceLink !== undefined) {
+    customerData.marketplaceLink = marketplaceLink || null;
+  }
+
+  // Если есть дополнительные данные, обновляем customer_data
+  if (Object.keys(customerData).length > 0) {
+    // Получаем текущие данные пользователя
+    const currentUserResult = await query('SELECT customer_data FROM users WHERE id = $1', [req.user.id]);
+    const currentCustomerData = currentUserResult.rows[0]?.customer_data || {};
+    
+    // Объединяем с новыми данными
+    const updatedCustomerData = { ...currentCustomerData, ...customerData };
+    
+    updateFields.push(`customer_data = $${++paramCount}`);
+    updateValues.push(JSON.stringify(updatedCustomerData));
+  }
+
   if (updateFields.length === 0) {
     throw new AppError('Нет данных для обновления', 400);
   }
@@ -359,13 +434,35 @@ router.put('/profile', authMiddleware, [
     UPDATE users 
     SET ${updateFields.join(', ')}, updated_at = CURRENT_TIMESTAMP
     WHERE id = $${++paramCount}
-    RETURNING id, email, name, phone, role, company, verified, has_active_subscription, created_at
+    RETURNING id, email, name, phone, role, company, verified, has_active_subscription, customer_data, created_at
   `;
 
   const result = await query(updateQuery, updateValues);
+  
+  // Парсим customer_data из JSONB
+  const userData = result.rows[0];
+  if (userData.customer_data) {
+    try {
+      userData.customer_data = typeof userData.customer_data === 'string' 
+        ? JSON.parse(userData.customer_data) 
+        : userData.customer_data;
+      // Добавляем поля на верхний уровень для удобства
+      if (userData.customer_data.monthlyRevenue) {
+        userData.monthlyRevenue = userData.customer_data.monthlyRevenue;
+      }
+      if (userData.customer_data.sellingCategories) {
+        userData.sellingCategories = userData.customer_data.sellingCategories;
+      }
+      if (userData.customer_data.marketplaceLink) {
+        userData.marketplaceLink = userData.customer_data.marketplaceLink;
+      }
+    } catch (e) {
+      console.error('Ошибка парсинга customer_data:', e);
+    }
+  }
 
   res.json(createSuccessResponse(
-    result.rows[0],
+    userData,
     'Профиль успешно обновлен'
   ));
 }));

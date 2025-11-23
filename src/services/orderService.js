@@ -13,9 +13,33 @@ import api, { handleApiError } from '../config/api';
  */
 export const createOrder = async (orderData, imageUrls = []) => {
   try {
+    // Функция для фильтрации валидных URL изображений
+    const filterValidImageUrls = (urls) => {
+      if (!Array.isArray(urls)) return [];
+      return urls.filter(url => {
+        // Если это объект, пытаемся извлечь URL
+        if (url && typeof url === 'object' && url !== null) {
+          if (url.url && typeof url.url === 'string') {
+            return url.url;
+          }
+          return false;
+        }
+        // Строгая проверка: только строки, не пустые, не объекты
+        return url && typeof url === 'string' && typeof url !== 'object' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]' && url.trim() !== '[object Object]';
+      }).map(url => {
+        // Если это объект с url, извлекаем url
+        if (url && typeof url === 'object' && url !== null && url.url) {
+          return url.url;
+        }
+        return url;
+      });
+    };
+
+    const validImageUrls = filterValidImageUrls(imageUrls.length > 0 ? imageUrls : (orderData.imageUrls || []));
+
     const response = await api.post('/orders', {
       ...orderData,
-      imageUrls
+      imageUrls: validImageUrls
     });
     
     console.log('✅ Заказ создан:', response.data.id);
@@ -35,9 +59,40 @@ export const createOrder = async (orderData, imageUrls = []) => {
  */
 export const updateOrder = async (orderId, orderData, newImageUrls = []) => {
   try {
+    // Функция для фильтрации валидных URL изображений
+    const filterValidImageUrls = (urls) => {
+      if (!Array.isArray(urls)) return [];
+      return urls.filter(url => {
+        // Строгая проверка: только строки, не пустые, не объекты
+        return url && typeof url === 'string' && typeof url !== 'object' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]' && url.trim() !== '[object Object]';
+      });
+    };
+
+    // ВАЖНО: Проверяем, что newImageUrls не содержит File объекты
+    if (newImageUrls && newImageUrls.length > 0) {
+      const hasFileObjects = newImageUrls.some(item => item instanceof File);
+      if (hasFileObjects) {
+        // Фильтруем File объекты
+        newImageUrls = newImageUrls.filter(item => !(item instanceof File));
+      }
+    }
+
+    // Если imageUrls уже есть в orderData, используем их (они уже отфильтрованы)
+    // Иначе комбинируем existingImages и newImageUrls
+    let finalImageUrls = [];
+    if (orderData.imageUrls !== undefined) {
+      // imageUrls уже есть в orderData - используем их
+      finalImageUrls = filterValidImageUrls(orderData.imageUrls);
+    } else {
+      // Комбинируем existingImages и newImageUrls
+      const existingUrls = filterValidImageUrls(orderData.existingImages || []);
+      const newUrls = filterValidImageUrls(newImageUrls);
+      finalImageUrls = [...existingUrls, ...newUrls];
+    }
+
     const updateData = {
       ...orderData,
-      imageUrls: [...(orderData.existingImages || []), ...newImageUrls]
+      imageUrls: finalImageUrls
     };
 
     const response = await api.put(`/orders/${orderId}`, updateData);
@@ -63,12 +118,14 @@ const getAllOrdersWithPagination = async (filters = {}) => {
     if (filters.category) params.append('category', filters.category);
     if (filters.limit) params.append('limit', filters.limit.toString());
     if (filters.offset) params.append('offset', filters.offset.toString());
+    if (filters.myOrders !== undefined) params.append('myOrders', filters.myOrders.toString());
 
-    const response = await api.get(`/orders?${params.toString()}`);
+    const url = `/orders?${params.toString()}`;
+    const response = await api.get(url);
     
     return response.data; // Возвращаем полные данные с пагинацией
   } catch (error) {
-    console.error('❌ Ошибка получения заказов:', error);
+    console.error('Ошибка получения заказов:', error);
     throw new Error(handleApiError(error, 'Не удалось загрузить заказы'));
   }
 };
@@ -80,7 +137,10 @@ const getAllOrdersWithPagination = async (filters = {}) => {
  */
 export const getAvailableOrders = async (filters = {}) => {
   const data = await getAllOrdersWithPagination(filters);
-  return data.orders || []; // Возвращаем только массив заказов
+  
+  // Поддерживаем обе структуры ответа: data.orders и data.data.orders
+  const orders = data?.orders || data?.data?.orders || [];
+  return orders; // Возвращаем только массив заказов
 };
 
 /**
@@ -98,7 +158,9 @@ export const getCustomerOrders = async (filters = {}) => {
  * @returns {Promise<Object>} Список заказов производителя
  */
 export const getManufacturerOrders = async (filters = {}) => {
-  return getAvailableOrders(filters);
+  // Передаем параметр myOrders=true чтобы получить только заказы где производитель выбран исполнителем
+  const finalFilters = { ...filters, myOrders: true };
+  return await getAvailableOrders(finalFilters);
 };
 
 /**
@@ -125,7 +187,7 @@ export const getOrderById = async (orderId) => {
 export const submitOrderResponse = async (orderId, responseData) => {
   try {
     const response = await api.post(`/orders/${orderId}/responses`, responseData);
-    
+
     console.log('✅ Отклик на заказ отправлен');
     return response.data;
   } catch (error) {
@@ -145,7 +207,7 @@ export const selectManufacturer = async (orderId, responseId) => {
     const response = await api.put(`/orders/${orderId}/select-manufacturer`, {
       responseId
     });
-    
+
     console.log('✅ Производитель выбран для заказа');
     return response.data;
   } catch (error) {
@@ -370,5 +432,22 @@ export const rejectResponse = async (orderId, responseId, reason = '') => {
   } catch (error) {
     console.error('❌ Ошибка отклонения отклика:', error);
     throw new Error(handleApiError(error, 'Не удалось отклонить отклик'));
+  }
+};
+
+/**
+ * Удаляет заказ (только админ)
+ * @param {string} orderId - ID заказа
+ * @returns {Promise<Object>} Результат операции
+ */
+export const deleteOrder = async (orderId) => {
+  try {
+    const response = await api.delete(`/orders/${orderId}`);
+    
+    console.log('✅ Заказ удален:', orderId);
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка удаления заказа:', error);
+    throw new Error(handleApiError(error, 'Не удалось удалить заказ'));
   }
 };

@@ -110,7 +110,7 @@ export const approveVerification = async (requestId, notes = '') => {
     const response = await api.put(`/verifications/requests/${requestId}/approve`, {
       notes
     });
-    
+
     console.log('✅ Верификация одобрена');
     return response.data;
   } catch (error) {
@@ -132,7 +132,7 @@ export const rejectVerification = async (requestId, rejectionReason, notes = '')
       rejectionReason,
       notes
     });
-    
+
     console.log('❌ Верификация отклонена');
     return response.data;
   } catch (error) {
@@ -172,7 +172,7 @@ export const updateUserRole = async (userId, newRole) => {
     const response = await api.put(`/users/${userId}/role`, {
       role: newRole
     });
-    
+
     console.log(`✅ Роль пользователя изменена на ${newRole}`);
     return response.data;
   } catch (error) {
@@ -195,7 +195,29 @@ export const updateUser = async (userId, userData) => {
     return response.data;
   } catch (error) {
     console.error('❌ Ошибка обновления пользователя:', error);
-    throw new Error(handleApiError(error, 'Не удалось обновить данные пользователя'));
+    // Сохраняем оригинальную ошибку для доступа к response
+    const apiError = new Error(handleApiError(error, 'Не удалось обновить данные пользователя'));
+    apiError.response = error.response;
+    apiError.status = error.response?.status;
+    throw apiError;
+  }
+};
+
+/**
+ * Изменяет подписку пользователя (только админ)
+ * @param {string} userId - ID пользователя
+ * @param {Object} subscriptionData - Данные для изменения подписки {hours?, days?, setDate?}
+ * @returns {Promise<Object>} Обновленные данные подписки
+ */
+export const updateUserSubscription = async (userId, subscriptionData) => {
+  try {
+    const response = await api.put(`/users/${userId}/subscription`, subscriptionData);
+    
+    console.log('✅ Подписка пользователя обновлена');
+    return response.data;
+  } catch (error) {
+    console.error('❌ Ошибка обновления подписки:', error);
+    throw new Error(handleApiError(error, 'Не удалось обновить подписку пользователя'));
   }
 };
 
@@ -207,7 +229,7 @@ export const updateUser = async (userId, userData) => {
 export const deleteUser = async (userId) => {
   try {
     const response = await api.delete(`/users/${userId}`);
-    
+
     console.log('✅ Пользователь удален');
     return response.data;
   } catch (error) {
@@ -300,7 +322,7 @@ export const approvePayment = async (requestId, notes = '') => {
   } catch (error) {
     console.error('❌ Ошибка одобрения оплаты:', error);
     throw new Error(handleApiError(error, 'Не удалось одобрить оплату'));
-  }
+      }
 };
 
 /**

@@ -157,6 +157,7 @@ router.get('/stats', adminOnly, catchAsync(async (req, res) => {
 /**
  * GET /api/users/:id
  * Получение данных конкретного пользователя
+ * Заказчики могут видеть данные верифицированных производителей (кроме email и phone)
  */
 router.get('/:id', [
   param('id')
@@ -175,12 +176,8 @@ router.get('/:id', [
   const requesterId = req.user.id;
   const requesterRole = req.user.role;
 
-  // Проверяем права доступа
-  if (id !== requesterId && requesterRole !== 'admin') {
-    throw new AppError('У вас нет доступа к данным этого пользователя', 403);
-  }
-
-  const result = await query(`
+  // Получаем данные пользователя
+  const userResult = await query(`
     SELECT 
       id, email, name, phone, role, company, verified, 
       has_active_subscription, subscription_end_date, 
@@ -189,14 +186,227 @@ router.get('/:id', [
     WHERE id = $1
   `, [id]);
 
+  if (userResult.rows.length === 0) {
+    throw new AppError('Пользователь не найден', 404);
+  }
+
+  const user = userResult.rows[0];
+  const isManufacturer = ['manufacturer', 'tester_manufacturer'].includes(user.role);
+  const isCustomer = ['customer', 'tester_customer'].includes(requesterRole);
+  const isAdmin = requesterRole === 'admin';
+  const isOwner = id === requesterId;
+
+  // Проверяем права доступа
+  // 1. Владелец или админ - полный доступ
+  // 2. Заказчик может видеть всех производителей (без email и phone)
+  //    Если производитель в списке, значит он уже верифицирован
+  // 3. Остальные - нет доступа
+  let hasAccess = false;
+  let shouldHideContactInfo = false;
+
+  if (isOwner || isAdmin) {
+    // Владелец или админ - полный доступ
+    hasAccess = true;
+  } else if (isCustomer && isManufacturer) {
+    // Заказчик может видеть производителей (если они в списке, значит верифицированы)
+    hasAccess = true;
+    shouldHideContactInfo = true; // Скрываем email и phone для заказчиков
+  } else {
+    // Нет доступа
+    hasAccess = false;
+  }
+
+  if (!hasAccess) {
+    throw new AppError('У вас нет доступа к данным этого пользователя', 403);
+  }
+
+  // Исключаем email и phone из ответа для заказчиков
+  if (shouldHideContactInfo) {
+    delete user.email;
+    delete user.phone;
+  }
+
+  // Если это производитель и запрашивающий имеет право видеть его данные,
+  // добавляем данные верификации (документы, ИНН, устав, фото)
+  // Если производитель в списке, значит он уже верифицирован
+  if (isManufacturer && hasAccess) {
+    const verificationResult = await query(`
+      SELECT 
+        id, manufacturer_name, company, address, description,
+        documents, status, submitted_at, processed_at
+      FROM verification_requests
+      WHERE user_id = $1 AND status = 'approved'
+      ORDER BY submitted_at DESC
+      LIMIT 1
+    `, [id]);
+
+    if (verificationResult.rows.length > 0) {
+      const verification = verificationResult.rows[0];
+      
+      // Парсим документы из JSONB
+      let documents = null;
+      if (verification.documents) {
+        try {
+          documents = typeof verification.documents === 'string' 
+            ? JSON.parse(verification.documents) 
+            : verification.documents;
+        } catch (e) {
+          console.error('Ошибка парсинга документов:', e);
+        }
+      }
+
+      // Добавляем данные верификации к ответу
+      user.verification = {
+        address: verification.address,
+        description: verification.description,
+        documents: documents,
+        submitted_at: verification.submitted_at,
+        processed_at: verification.processed_at
+      };
+    }
+  }
+
+  res.json(createSuccessResponse(
+    user,
+    'Данные пользователя'
+  ));
+}));
+
+/**
+ * PUT /api/users/:id/role
+ * Изменение роли пользователя (только админ)
+ */
+router.put('/:id/role', adminOnly, [
+  param('id')
+    .isUUID()
+    .withMessage('Неверный ID пользователя'),
+  body('role')
+    .isIn(['admin', 'manufacturer', 'customer', 'tester_manufacturer', 'tester_customer'])
+    .withMessage('Неверная роль')
+], catchAsync(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      error: 'Ошибка валидации данных',
+      details: errors.array()
+    });
+  }
+
+  const { id } = req.params;
+  const { role } = req.body;
+
+  // Проверяем что пользователь не меняет роль самому себе
+  if (id === req.user.id) {
+    throw new AppError('Нельзя изменить собственную роль', 400);
+  }
+
+  const result = await query(`
+    UPDATE users 
+    SET role = $1, updated_at = CURRENT_TIMESTAMP, updated_by = $2
+    WHERE id = $3
+    RETURNING id, email, name, role, verified
+  `, [role, req.user.id, id]);
+
   if (result.rows.length === 0) {
     throw new AppError('Пользователь не найден', 404);
   }
 
   res.json(createSuccessResponse(
     result.rows[0],
-    'Данные пользователя'
+    'Роль пользователя изменена'
   ));
+}));
+
+/**
+ * PUT /api/users/:id/subscription
+ * Изменение подписки пользователя (только админ)
+ * Позволяет добавлять или сокращать время подписки в часах и днях
+ */
+router.put('/:id/subscription', adminOnly, [
+  param('id')
+    .isUUID()
+    .withMessage('Неверный ID пользователя'),
+  body('hours')
+    .optional()
+    .isInt()
+    .withMessage('Часы должны быть целым числом'),
+  body('days')
+    .optional()
+    .isInt()
+    .withMessage('Дни должны быть целым числом'),
+  body('setDate')
+    .optional()
+    .isISO8601()
+    .withMessage('Неверный формат даты')
+], catchAsync(async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({
+      error: 'Ошибка валидации данных',
+      details: errors.array()
+    });
+  }
+
+  const { id } = req.params;
+  const { hours, days, setDate } = req.body;
+
+  // Проверяем существование пользователя
+  const userCheck = await query(
+    'SELECT id, subscription_end_date, has_active_subscription FROM users WHERE id = $1',
+    [id]
+  );
+
+  if (userCheck.rows.length === 0) {
+    throw new AppError('Пользователь не найден', 404);
+  }
+
+  const user = userCheck.rows[0];
+  let newSubscriptionEndDate;
+
+  if (setDate) {
+    // Если указана конкретная дата, устанавливаем её
+    newSubscriptionEndDate = new Date(setDate);
+  } else if (hours !== undefined || days !== undefined) {
+    // Если указаны часы или дни, изменяем текущую дату окончания
+    const currentDate = user.subscription_end_date 
+      ? new Date(user.subscription_end_date)
+      : new Date();
+
+    newSubscriptionEndDate = new Date(currentDate);
+    
+    if (hours !== undefined) {
+      newSubscriptionEndDate.setHours(newSubscriptionEndDate.getHours() + hours);
+    }
+    
+    if (days !== undefined) {
+      newSubscriptionEndDate.setDate(newSubscriptionEndDate.getDate() + days);
+    }
+  } else {
+    throw new AppError('Необходимо указать hours, days или setDate', 400);
+  }
+
+  // Обновляем подписку
+  const result = await query(`
+    UPDATE users 
+    SET 
+      subscription_end_date = $1,
+      has_active_subscription = $2,
+      updated_at = CURRENT_TIMESTAMP,
+      updated_by = $3
+    WHERE id = $4
+    RETURNING id, email, name, subscription_end_date, has_active_subscription
+  `, [
+    newSubscriptionEndDate,
+    newSubscriptionEndDate > new Date(), // Активна, если дата в будущем
+    req.user.id,
+    id
+  ]);
+
+  res.json(createSuccessResponse({
+    id: result.rows[0].id,
+    subscriptionEndDate: result.rows[0].subscription_end_date,
+    hasActiveSubscription: result.rows[0].has_active_subscription
+  }, 'Подписка пользователя обновлена'));
 }));
 
 /**
@@ -284,65 +494,27 @@ router.put('/:id', adminOnly, [
     throw new AppError('Нет данных для обновления', 400);
   }
 
+  // Добавляем updated_at и updated_by
+  updateFields.push(`updated_at = CURRENT_TIMESTAMP`);
+  updateFields.push(`updated_by = $${++paramCount}`);
+  updateValues.push(req.user.id);
+
+  // Добавляем id в конец для WHERE условия
+  const whereParamIndex = ++paramCount;
   updateValues.push(id);
+
   const updateQuery = `
     UPDATE users 
-    SET ${updateFields.join(', ')}, updated_at = CURRENT_TIMESTAMP, updated_by = $${paramCount + 1}
-    WHERE id = $${++paramCount}
+    SET ${updateFields.join(', ')}
+    WHERE id = $${whereParamIndex}
     RETURNING id, email, name, phone, role, company, verified, has_active_subscription, verification_status
   `;
-  updateValues.push(req.user.id);
 
   const result = await query(updateQuery, updateValues);
 
   res.json(createSuccessResponse(
     result.rows[0],
     'Данные пользователя обновлены'
-  ));
-}));
-
-/**
- * PUT /api/users/:id/role
- * Изменение роли пользователя (только админ)
- */
-router.put('/:id/role', adminOnly, [
-  param('id')
-    .isUUID()
-    .withMessage('Неверный ID пользователя'),
-  body('role')
-    .isIn(['admin', 'manufacturer', 'customer', 'tester_manufacturer', 'tester_customer'])
-    .withMessage('Неверная роль')
-], catchAsync(async (req, res) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) {
-    return res.status(400).json({
-      error: 'Ошибка валидации данных',
-      details: errors.array()
-    });
-  }
-
-  const { id } = req.params;
-  const { role } = req.body;
-
-  // Проверяем что пользователь не меняет роль самому себе
-  if (id === req.user.id) {
-    throw new AppError('Нельзя изменить собственную роль', 400);
-  }
-
-  const result = await query(`
-    UPDATE users 
-    SET role = $1, updated_at = CURRENT_TIMESTAMP, updated_by = $2
-    WHERE id = $3
-    RETURNING id, email, name, role, verified
-  `, [role, req.user.id, id]);
-
-  if (result.rows.length === 0) {
-    throw new AppError('Пользователь не найден', 404);
-  }
-
-  res.json(createSuccessResponse(
-    result.rows[0],
-    'Роль пользователя изменена'
   ));
 }));
 

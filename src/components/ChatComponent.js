@@ -5,10 +5,11 @@ import {
   sendImage, 
   sendFile, 
   subscribeToMessages, 
-  markMessagesAsRead,
   formatFileSize,
-  getFileIcon
+  getFileIcon,
+  getMessages
 } from '../services/chatService';
+import { uploadImage, uploadChatFile } from '../services/uploadService';
 
 /**
  * Компонент чата в стиле Telegram
@@ -31,26 +32,82 @@ const ChatComponent = ({ orderId, orderData, onClose }) => {
   const chatContainerRef = useRef(null);
 
   // Определяем участников чата
-  const isCustomer = currentUser?.uid === orderData?.customerId;
-  const isManufacturer = currentUser?.uid === orderData?.selectedManufacturerId;
-  const otherParticipant = isCustomer ? orderData?.selectedManufacturerName : orderData?.customerName;
+  // Поддерживаем оба формата полей (camelCase и snake_case)
+  const customerId = orderData?.customerId || orderData?.customer_id;
+  const manufacturerId = orderData?.selectedManufacturerId || orderData?.selected_manufacturer_id;
+  const customerName = orderData?.customerName || orderData?.customer_name;
+  const manufacturerName = orderData?.selectedManufacturerName || orderData?.selected_manufacturer_name;
+  
+  const userId = currentUser?.uid || currentUser?.id;
+  const isCustomer = userId === customerId;
+  const isManufacturer = userId === manufacturerId;
+  const isAdmin = currentUser?.role === 'admin';
+  
+  // Для админа определяем собеседника по заказу
+  const otherParticipant = isAdmin 
+    ? (manufacturerName || customerName || 'Участник чата')
+    : (isCustomer ? manufacturerName : customerName);
+  
 
   useEffect(() => {
-    if (!orderId || !currentUser) return;
+    if (!orderId || !currentUser) {
+      return;
+    }
 
-    // Подписываемся на сообщения в реальном времени
-    const unsubscribe = subscribeToMessages(orderId, (newMessages) => {
-      setMessages(newMessages);
-      setLoading(false);
-      
-      // Автоматически скроллим к новым сообщениям
-      setTimeout(() => {
-        scrollToBottom();
-      }, 100);
-    });
+    const userId = currentUser?.uid || currentUser?.id;
+
+    // Сначала загружаем существующие сообщения
+    // Бэкенд автоматически отмечает все сообщения как прочитанные при загрузке
+    const loadMessages = async () => {
+      try {
+        setLoading(true);
+        const existingMessages = await getMessages(orderId, { limit: 100 });
+        setMessages(existingMessages);
+        setLoading(false);
+        
+        // Автоматически скроллим к последним сообщениям
+        setTimeout(() => {
+          scrollToBottom();
+        }, 100);
+      } catch (error) {
+        console.error('❌ Ошибка загрузки сообщений:', error);
+        setLoading(false);
+      }
+    };
+
+    loadMessages();
+
+    // Подписываемся на новые сообщения через WebSocket
+    const unsubscribe = subscribeToMessages(
+      orderId,
+      (newMessage) => {
+        // Новое сообщение пришло через WebSocket
+        setMessages(prev => {
+          // Проверяем, нет ли уже такого сообщения
+          const exists = prev.some(msg => msg.id === newMessage.id);
+          if (exists) return prev;
+          return [...prev, newMessage];
+        });
+        
+        // Автоматически скроллим к новому сообщению
+        setTimeout(() => {
+          scrollToBottom();
+        }, 100);
+      },
+      (editedMessage) => {
+        // Сообщение отредактировано
+        setMessages(prev => prev.map(msg => 
+          msg.id === editedMessage.id ? editedMessage : msg
+        ));
+      },
+      (deletedData) => {
+        // Сообщение удалено
+        setMessages(prev => prev.filter(msg => msg.id !== deletedData.messageId));
+      }
+    );
 
     // Отмечаем сообщения как прочитанные при открытии
-    markMessagesAsRead(orderId, currentUser.id);
+    // (будет вызвано после загрузки сообщений)
 
     return () => {
       unsubscribe();
@@ -77,10 +134,7 @@ const ChatComponent = ({ orderId, orderData, onClose }) => {
     try {
       await sendMessage(
         orderId,
-        currentUser.id,
-        currentUser.name,
-        messageText,
-        isCustomer ? 'customer' : 'manufacturer'
+        messageText
       );
     } catch (error) {
       console.error('Ошибка отправки сообщения:', error);
@@ -114,12 +168,23 @@ const ChatComponent = ({ orderId, orderData, onClose }) => {
     setShowAttachMenu(false);
 
     try {
+      // Сначала загружаем изображение
+      const uploadResult = await uploadImage(file);
+      const imageUrl = uploadResult.url || uploadResult.data?.url;
+      const imageFileName = file.name;
+      const imageSize = file.size;
+
+      if (!imageUrl) {
+        throw new Error('Не удалось получить URL загруженного изображения');
+      }
+
+      // Отправляем изображение в чат
       await sendImage(
         orderId,
-        currentUser.id,
-        currentUser.name,
-        file,
-        isCustomer ? 'customer' : 'manufacturer'
+        imageUrl,
+        imageFileName,
+        imageSize,
+        '' // caption
       );
     } catch (error) {
       console.error('Ошибка отправки изображения:', error);
@@ -149,12 +214,24 @@ const ChatComponent = ({ orderId, orderData, onClose }) => {
     setShowAttachMenu(false);
 
     try {
+      // Сначала загружаем файл
+      const uploadResult = await uploadChatFile(file);
+      const fileUrl = uploadResult.url || uploadResult.data?.url;
+      const fileName = file.name;
+      const fileSize = file.size;
+      const fileType = file.type;
+
+      if (!fileUrl) {
+        throw new Error('Не удалось получить URL загруженного файла');
+      }
+
+      // Отправляем файл в чат
       await sendFile(
         orderId,
-        currentUser.id,
-        currentUser.name,
-        file,
-        isCustomer ? 'customer' : 'manufacturer'
+        fileUrl,
+        fileName,
+        fileSize,
+        fileType
       );
     } catch (error) {
       console.error('Ошибка отправки файла:', error);

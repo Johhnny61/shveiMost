@@ -38,13 +38,15 @@ export const sendMessage = async (orderId, message, replyTo = null) => {
  */
 export const sendImage = async (orderId, imageUrl, imageFileName, imageSize, caption = '') => {
   try {
-    const response = await api.post(`/messages/${orderId}`, {
-      message: caption.trim(),
+    const payload = {
+      message: caption.trim() || '',
       messageType: 'image',
       imageUrl,
-      imageFileName,
-      imageSize
-    });
+      imageFileName: imageFileName || null,
+      imageSize: imageSize || null
+    };
+    console.log('📤 Отправка изображения:', { orderId, payload });
+    const response = await api.post(`/messages/${orderId}`, payload);
     
     console.log('✅ Изображение отправлено');
     return response.data;
@@ -82,6 +84,22 @@ export const sendFile = async (orderId, fileUrl, fileName, fileSize, fileType) =
 };
 
 /**
+ * Получает список чатов пользователя
+ * @returns {Promise<Array>} Список чатов
+ */
+export const getChats = async () => {
+  try {
+    const response = await api.get('/messages/chats');
+    // API возвращает данные в формате { success: true, data: { chats: [...], total: ... }, message: "..." }
+    const responseData = response.data.data || response.data;
+    return responseData.chats || []; // Возвращаем только массив чатов
+  } catch (error) {
+    console.error('❌ Ошибка получения списка чатов:', error);
+    throw new Error(handleApiError(error, 'Не удалось загрузить список чатов'));
+  }
+};
+
+/**
  * Получает сообщения чата заказа
  * @param {string} orderId - ID заказа
  * @param {Object} options - Опции пагинации
@@ -95,7 +113,9 @@ export const getMessages = async (orderId, options = {}) => {
     if (options.offset) params.append('offset', options.offset.toString());
 
     const response = await api.get(`/messages/${orderId}?${params.toString()}`);
-    return response.data;
+    // API возвращает данные в формате { success: true, data: { messages: [...], pagination: {...} }, message: "..." }
+    const responseData = response.data.data || response.data;
+    return responseData.messages || []; // Возвращаем только массив сообщений
   } catch (error) {
     console.error('❌ Ошибка получения сообщений:', error);
     throw new Error(handleApiError(error, 'Не удалось загрузить сообщения'));
@@ -112,6 +132,12 @@ export const markMessageAsRead = async (messageId) => {
     await api.put(`/messages/${messageId}/read`);
     console.log('✅ Сообщение отмечено как прочитанное');
   } catch (error) {
+    // Игнорируем ошибку, если сообщение уже прочитано или не найдено
+    // Это нормальное поведение, не нужно показывать ошибку пользователю
+    if (error.response?.status === 404) {
+      // Сообщение уже прочитано или не найдено - это нормально
+      return;
+    }
     console.error('❌ Ошибка при отметке сообщения:', error);
     // Не выбрасываем ошибку, так как это не критично
   }

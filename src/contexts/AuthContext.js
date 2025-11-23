@@ -52,8 +52,8 @@ export const AuthProvider = ({ children }) => {
       const response = await api.post('/auth/register', {
         email,
         password,
-        name: userData.name,
-        phone: userData.phone,
+      name: userData.name,
+      phone: userData.phone,
         role: userData.role,
         company: userData.company || ''
       });
@@ -71,7 +71,7 @@ export const AuthProvider = ({ children }) => {
       // Инициализируем WebSocket соединение
       initSocket();
 
-      return user;
+    return user;
     } catch (error) {
       console.error('Ошибка регистрации:', error);
       throw new Error(error.message || 'Ошибка регистрации');
@@ -190,7 +190,7 @@ export const AuthProvider = ({ children }) => {
       // Если токен недействителен, выходим из системы
       if (error.status === 401) {
         await logout();
-      }
+    }
       throw error;
     }
   };

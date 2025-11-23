@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useManufacturerProfile } from '../hooks/useManufacturerProfile';
+import { getMyPaymentRequests } from '../services/userService';
 import LoadingSpinner from './LoadingSpinner';
 
 /**
@@ -17,8 +18,31 @@ const ManufacturerProfile = ({
   setShowPaymentModal
 }) => {
   const { currentUser, logout } = useAuth();
-  const { profile, verification, loading, error, refresh } = useManufacturerProfile(currentUser?.uid, currentUser?.uid);
+  const { profile, verification, loading, error, refresh } = useManufacturerProfile(currentUser?.id, currentUser?.id);
   const [selectedImage, setSelectedImage] = useState(null);
+  const [hasPendingPayment, setHasPendingPayment] = useState(false);
+
+  // Проверяем наличие pending заявки на оплату
+  useEffect(() => {
+    const checkPendingPayment = async () => {
+      try {
+        const paymentRequests = await getMyPaymentRequests();
+        const requestsArray = Array.isArray(paymentRequests) ? paymentRequests : [];
+        const pendingPayment = requestsArray.find(req => req.status === 'pending');
+        setHasPendingPayment(!!pendingPayment);
+      } catch (error) {
+        console.error('Ошибка проверки заявки на оплату:', error);
+        setHasPendingPayment(false);
+      }
+    };
+
+    if (currentUser?.id) {
+      checkPendingPayment();
+      // Перепроверяем каждые 5 секунд, чтобы обновить статус после отправки заявки
+      const interval = setInterval(checkPendingPayment, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [currentUser?.id]);
 
   if (loading) {
     return (
@@ -291,6 +315,14 @@ const ManufacturerProfile = ({
               >
                 💳 Продлить подписку
               </button>
+            </div>
+          ) : hasPendingPayment ? (
+            <div className="bg-orange-50 border border-orange-200 rounded-lg p-6 text-center">
+              <div className="text-5xl mb-4">⏳</div>
+              <h3 className="text-xl font-bold text-orange-800 mb-2">Ожидает подтверждения Администратором</h3>
+              <p className="text-orange-700">
+                Ваша заявка на оплату подписки находится на рассмотрении. Ожидайте подтверждения администратора.
+              </p>
             </div>
           ) : (
             <div>

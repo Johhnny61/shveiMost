@@ -22,9 +22,12 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
       }
       setManufacturer(userData);
 
-      // TODO: Replace with API call to get verification data
-      // For now, set empty verification to prevent compilation errors
-      setVerification(null);
+      // Данные верификации теперь приходят вместе с данными пользователя
+      if (userData.verification) {
+        setVerification(userData.verification);
+      } else {
+        setVerification(null);
+      }
       
     } catch (error) {
       console.error('Ошибка загрузки данных производителя:', error);
@@ -67,7 +70,7 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
           <h2 className="text-xl font-semibold text-gray-900">
             Профиль производителя
           </h2>
-          <button
+          <button 
             onClick={onClose}
             className="text-gray-400 hover:text-gray-500 text-2xl font-bold"
           >
@@ -88,14 +91,18 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
                 <p className="text-sm text-gray-500">Контактное лицо</p>
                 <p className="font-medium">{manufacturer.name}</p>
               </div>
-              <div>
-                <p className="text-sm text-gray-500">Email</p>
-                <p className="font-medium">{manufacturer.email}</p>
-              </div>
-              <div>
-                <p className="text-sm text-gray-500">Телефон</p>
-                <p className="font-medium">{manufacturer.phone || 'Не указан'}</p>
-              </div>
+              {manufacturer.email && (
+                <div>
+                  <p className="text-sm text-gray-500">Email</p>
+                  <p className="font-medium">{manufacturer.email}</p>
+                </div>
+              )}
+              {manufacturer.phone && (
+                <div>
+                  <p className="text-sm text-gray-500">Телефон</p>
+                  <p className="font-medium">{manufacturer.phone}</p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -137,6 +144,85 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
               </div>
             </div>
           )}
+
+          {/* Documents */}
+          {verification && verification.documents && (
+            <div className="bg-gray-50 rounded-lg p-4">
+              <h3 className="text-lg font-medium text-gray-900 mb-4">Документы</h3>
+              <div className="space-y-4">
+                {verification.documents.inn && (
+                  <div>
+                    <p className="text-sm text-gray-500 mb-2">ИНН</p>
+                    <a 
+                      href={verification.documents.inn} 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:text-blue-800 underline"
+                    >
+                      Открыть ИНН
+                    </a>
+                    <img 
+                      src={verification.documents.inn} 
+                      alt="ИНН"
+                      className="mt-2 max-w-full h-auto rounded cursor-pointer"
+                      onClick={() => setSelectedImage(verification.documents.inn)}
+                    />
+                  </div>
+                )}
+                {verification.documents.certificate && (
+                  <div>
+                    <p className="text-sm text-gray-500 mb-2">Свидетельство о регистрации (Устав)</p>
+                    <a 
+                      href={verification.documents.certificate} 
+                      target="_blank" 
+                      rel="noopener noreferrer"
+                      className="text-blue-600 hover:text-blue-800 underline"
+                    >
+                      Открыть свидетельство
+                    </a>
+                    <img 
+                      src={verification.documents.certificate} 
+                      alt="Свидетельство о регистрации"
+                      className="mt-2 max-w-full h-auto rounded cursor-pointer"
+                      onClick={() => setSelectedImage(verification.documents.certificate)}
+                    />
+                  </div>
+                )}
+                {verification.documents.photos && Array.isArray(verification.documents.photos) && verification.documents.photos.length > 0 && (
+                  <div>
+                    <p className="text-sm text-gray-500 mb-2">Фотографии производства</p>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                      {verification.documents.photos.map((photoUrl, index) => (
+                        <img 
+                          key={index}
+                          src={photoUrl} 
+                          alt={`Фото производства ${index + 1}`}
+                          className="w-full h-auto rounded cursor-pointer hover:opacity-80"
+                          onClick={() => setSelectedImage(photoUrl)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {verification.documents.portfolio && Array.isArray(verification.documents.portfolio) && verification.documents.portfolio.length > 0 && (
+                  <div>
+                    <p className="text-sm text-gray-500 mb-2">Портфолио</p>
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                      {verification.documents.portfolio.map((portfolioUrl, index) => (
+                        <img 
+                          key={index}
+                          src={portfolioUrl} 
+                          alt={`Портфолио ${index + 1}`}
+                          className="w-full h-auto rounded cursor-pointer hover:opacity-80"
+                          onClick={() => setSelectedImage(portfolioUrl)}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Footer */}
@@ -146,8 +232,8 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
               onClick={onClose}
               className="px-4 py-2 bg-gray-500 text-white rounded-md hover:bg-gray-600 transition-colors"
             >
-              Закрыть
-            </button>
+            Закрыть
+          </button>
           </div>
         </div>
       </div>
@@ -165,11 +251,11 @@ const ManufacturerProfileModal = ({ manufacturerId, onClose }) => {
             >
               ×
             </button>
-            <img
-              src={selectedImage}
-              alt="Увеличенное изображение"
-              className="max-w-full max-h-full object-contain"
-            />
+          <img 
+            src={selectedImage} 
+            alt="Увеличенное изображение"
+            className="max-w-full max-h-full object-contain"
+          />
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { updateOrder } from '../services/orderService';
+import { uploadOrderImages } from '../services/uploadService';
 
 /**
  * Компонент модального окна редактирования заказа
@@ -16,7 +17,6 @@ const EditOrderModal = ({ isOpen, onClose, order, onSuccess }) => {
     description: order?.description || '',
     budget: order?.budget || '',
     deadline: order?.deadline || '',
-    region: order?.region || 'Бишкек',
     priority: order?.priority || 'normal',
     customerId: order?.customerId || currentUser?.uid,
     existingImages: order?.imageUrls || []
@@ -115,7 +115,49 @@ const EditOrderModal = ({ isOpen, onClose, order, onSuccess }) => {
     setError('');
 
     try {
-      await updateOrder(order.id, formData, newImages);
+      // Сначала загружаем новые изображения, если они есть
+      let newImageUrls = [];
+      if (newImages.length > 0) {
+        try {
+          const uploadResult = await uploadOrderImages(newImages);
+          
+          // Извлекаем URL из результата загрузки
+          if (uploadResult?.data?.images && Array.isArray(uploadResult.data.images)) {
+            newImageUrls = uploadResult.data.images
+              .map(img => {
+                // Извлекаем URL из объекта изображения
+                if (img && typeof img === 'object' && img !== null && img.url && typeof img.url === 'string') {
+                  return img.url;
+                }
+                // Если img это уже строка URL
+                if (typeof img === 'string' && img.trim().length > 0) {
+                  return img;
+                }
+                return null;
+              })
+              .filter(url => url && typeof url === 'string' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]');
+          } else if (uploadResult?.images && Array.isArray(uploadResult.images)) {
+            newImageUrls = uploadResult.images
+              .map(img => {
+                if (img && typeof img === 'object' && img !== null && img.url && typeof img.url === 'string') {
+                  return img.url;
+                }
+                if (typeof img === 'string' && img.trim().length > 0) {
+                  return img;
+                }
+                return null;
+              })
+              .filter(url => url && typeof url === 'string' && url.trim().length > 0 && url.trim() !== '{}' && url.trim() !== '[]');
+          }
+        } catch (uploadError) {
+          setError('Ошибка загрузки изображений: ' + uploadError.message);
+          setLoading(false);
+          return;
+        }
+      }
+
+      // Теперь обновляем заказ с загруженными URL
+      await updateOrder(order.id, formData, newImageUrls);
       onSuccess && onSuccess();
       onClose();
     } catch (err) {
@@ -245,23 +287,6 @@ const EditOrderModal = ({ isOpen, onClose, order, onSuccess }) => {
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Регион
-              </label>
-              <select
-                name="region"
-                value={formData.region}
-                onChange={handleChange}
-                className="input-field"
-              >
-                <option value="Бишкек">Бишкек</option>
-                <option value="Ош">Ош</option>
-                <option value="Джалал-Абад">Джалал-Абад</option>
-                <option value="Каракол">Каракол</option>
-                <option value="Другой">Другой</option>
-              </select>
-            </div>
 
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-2">

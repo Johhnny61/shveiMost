@@ -403,10 +403,6 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
             <p className="text-lg text-gray-900">{order.category}</p>
           </div>
           <div>
-            <label className="text-sm font-medium text-gray-600">Регион</label>
-            <p className="text-lg text-gray-900">{order.region}</p>
-          </div>
-          <div>
             <label className="text-sm font-medium text-gray-600">Срок выполнения</label>
             <p className="text-lg text-gray-900">{order.deadline}</p>
           </div>
@@ -468,16 +464,54 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
         )}
 
         {/* Изображения заказа */}
-        {order.images && order.images.length > 0 && (
-          <div className="mb-4">
-            <label className="text-sm font-medium text-gray-600 mb-2 block">Изображения</label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-              {order.images.map((img, idx) => (
-                <img key={idx} src={img} alt={`Изображение ${idx + 1}`} className="w-full h-32 object-cover rounded-lg" />
-              ))}
+        {(() => {
+          const imageUrls = order?.imageUrls || order?.images || [];
+          const filteredUrls = imageUrls.filter(url => {
+            // Строгая проверка: только строки, не пустые, не объекты
+            if (!url) return false;
+            if (typeof url === 'object' && url !== null) return false;
+            if (typeof url !== 'string') return false;
+            const trimmed = url.trim();
+            if (trimmed.length === 0 || trimmed === '{}' || trimmed === '[]' || trimmed === '[object Object]') {
+              return false;
+            }
+            return true;
+          });
+          
+          if (filteredUrls.length === 0) {
+            return null;
+          }
+          
+          return (
+            <div className="mb-4">
+              <label className="text-sm font-medium text-gray-600 mb-2 block">Изображения</label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                {filteredUrls.map((img, idx) => {
+                  // Формируем полный URL, если это относительный путь
+                  let imageUrl = img.trim();
+                  if (imageUrl && !imageUrl.startsWith('http') && !imageUrl.startsWith('data:')) {
+                    // Если это относительный путь, добавляем базовый URL API
+                    const baseUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+                    imageUrl = imageUrl.startsWith('/') ? `${baseUrl}${imageUrl}` : `${baseUrl}/${imageUrl}`;
+                  }
+                  return (
+                    <img 
+                      key={idx} 
+                      src={imageUrl} 
+                      alt={`Изображение ${idx + 1}`} 
+                      className="w-full h-32 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90"
+                      onClick={() => window.open(imageUrl, '_blank')}
+                      onError={(e) => {
+                        console.error('Ошибка загрузки изображения:', img, 'URL:', imageUrl);
+                        e.target.style.display = 'none';
+                      }}
+                    />
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Кнопки действий */}
         <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-gray-200">
@@ -763,14 +797,23 @@ const Messages = ({ orders, loading, onOpenChat }) => {
  * Отображает информацию пользователя и настройки
  */
 const ProfileSection = ({ profileSection, setProfileSection }) => {
-  const { currentUser, logout } = useAuth();
+  const { currentUser, logout, updateProfile } = useAuth();
   const [editMode, setEditMode] = useState(false);
   const [formData, setFormData] = useState({
-    monthlyRevenue: currentUser?.monthlyRevenue || '',
-    sellingCategories: currentUser?.sellingCategories || [],
-    marketplaceLink: currentUser?.marketplaceLink || ''
+    monthlyRevenue: currentUser?.monthlyRevenue || currentUser?.customer_data?.monthlyRevenue || '',
+    sellingCategories: currentUser?.sellingCategories || currentUser?.customer_data?.sellingCategories || [],
+    marketplaceLink: currentUser?.marketplaceLink || currentUser?.customer_data?.marketplaceLink || ''
   });
   const [saving, setSaving] = useState(false);
+
+  // Обновляем formData при изменении currentUser
+  useEffect(() => {
+    setFormData({
+      monthlyRevenue: currentUser?.monthlyRevenue || currentUser?.customer_data?.monthlyRevenue || '',
+      sellingCategories: currentUser?.sellingCategories || currentUser?.customer_data?.sellingCategories || [],
+      marketplaceLink: currentUser?.marketplaceLink || currentUser?.customer_data?.marketplaceLink || ''
+    });
+  }, [currentUser]);
 
   const categoryOptions = [
     'Одежда',
@@ -787,15 +830,19 @@ const ProfileSection = ({ profileSection, setProfileSection }) => {
   const handleSaveProfile = async () => {
     try {
       setSaving(true);
-      // TODO: implement with API
-      // For now, just simulate success
-      console.log('Profile save:', formData);
+      
+      // Отправляем данные на сервер
+      await updateProfile({
+        monthlyRevenue: formData.monthlyRevenue,
+        sellingCategories: formData.sellingCategories,
+        marketplaceLink: formData.marketplaceLink || null
+      });
       
       setEditMode(false);
       alert('✅ Профиль успешно обновлен!');
     } catch (error) {
       console.error('Ошибка сохранения профиля:', error);
-      alert('❌ Не удалось сохранить профиль');
+      alert('❌ Не удалось сохранить профиль: ' + (error.message || 'Неизвестная ошибка'));
     } finally {
       setSaving(false);
     }

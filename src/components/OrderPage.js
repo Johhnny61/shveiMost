@@ -325,13 +325,32 @@ const OrderPage = () => {
           )}
 
           {/* Изображения заказа */}
-          {order.imageUrls && order.imageUrls.length > 0 && (
+          {(order.imageUrls || order.images) && (order.imageUrls || order.images).length > 0 && (
             <div className="mb-4">
               <label className="text-sm font-medium text-gray-600 mb-2 block">Изображения</label>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                {order.imageUrls.map((img, idx) => (
-                  <img key={idx} src={img} alt={`Изображение ${idx + 1}`} className="w-full h-32 object-cover rounded-lg" />
-                ))}
+                {(order.imageUrls || order.images || []).map((img, idx) => {
+                  // Формируем полный URL, если это относительный путь
+                  let imageUrl = img;
+                  if (img && !img.startsWith('http') && !img.startsWith('data:')) {
+                    // Если это относительный путь, добавляем базовый URL API
+                    const baseUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
+                    imageUrl = img.startsWith('/') ? `${baseUrl}${img}` : `${baseUrl}/${img}`;
+                  }
+                  return (
+                    <img 
+                      key={idx} 
+                      src={imageUrl} 
+                      alt={`Изображение ${idx + 1}`} 
+                      className="w-full h-32 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90"
+                      onClick={() => window.open(imageUrl, '_blank')}
+                      onError={(e) => {
+                        console.error('Ошибка загрузки изображения:', img, 'URL:', imageUrl);
+                        e.target.style.display = 'none';
+                      }}
+                    />
+                  );
+                })}
               </div>
             </div>
           )}
