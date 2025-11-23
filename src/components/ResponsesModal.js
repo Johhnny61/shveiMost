@@ -13,21 +13,35 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
 
   if (!isOpen || !order) return null;
 
-  const responses = order.responses || [];
+  // Поддержка разных форматов данных откликов
+  const responses = Array.isArray(order.responses) 
+    ? order.responses 
+    : (order.responses ? [order.responses] : []);
+  
+  // Дополнительная проверка: если responses пустой массив, но responseCount > 0, 
+  // значит отклики не загружены - показываем сообщение об ошибке
+  if (responses.length === 0 && order.responseCount > 0) {
+    console.warn('Отклики не загружены, хотя responseCount > 0:', order);
+  }
 
   /**
    * Принять отклик производителя
    */
   const handleAcceptResponse = async (response) => {
+    const manufacturerName = response.manufacturer_name || response.manufacturerName || 'производителя';
+    const proposedPrice = response.proposed_price || response.proposedPrice || 'не указана';
+    const proposedDeadline = response.proposed_deadline || response.proposedDeadline || 'не указан';
+    
     const confirmed = await confirm(
-      `Принять отклик от ${response.manufacturerName}?\n\nЦена: ${response.proposedPrice} сом\nСрок: ${response.proposedDeadline}\n\nВы сможете обсудить детали в чате.`,
+      `Принять отклик от ${manufacturerName}?\n\nЦена: ${proposedPrice} сом\nСрок: ${proposedDeadline}\n\nВы сможете обсудить детали в чате.`,
       'Подтверждение принятия отклика'
     );
 
     if (!confirmed) return;
 
     try {
-      setProcessing(response.manufacturerId);
+      const manufacturerId = response.manufacturer_id || response.manufacturerId;
+      setProcessing(manufacturerId);
 
       // Используем сервисную функцию для принятия отклика
       // Передаем responseId (id отклика из базы данных)
@@ -53,15 +67,18 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
    * Отклонить отклик производителя
    */
   const handleRejectResponse = async (response) => {
+    const manufacturerName = response.manufacturer_name || response.manufacturerName || 'производителя';
+    
     const confirmed = await confirm(
-      `Отклонить отклик от ${response.manufacturerName}?`,
+      `Отклонить отклик от ${manufacturerName}?`,
       'Подтверждение отклонения'
     );
 
     if (!confirmed) return;
 
     try {
-      setProcessing(response.manufacturerId);
+      const manufacturerId = response.manufacturer_id || response.manufacturerId;
+      setProcessing(manufacturerId);
 
       // Используем сервисную функцию для отклонения отклика
       // Передаем responseId (id отклика из базы данных)
@@ -87,10 +104,13 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
    */
   const handleOpenChat = (response) => {
     // Создаем временный объект заказа с данными производителя
+    const manufacturerId = response.manufacturer_id || response.manufacturerId;
+    const manufacturerName = response.manufacturer_name || response.manufacturerName;
+    
     const tempOrder = {
       ...order,
-      selectedManufacturerId: response.manufacturerId,
-      selectedManufacturerName: response.manufacturerName
+      selectedManufacturerId: manufacturerId,
+      selectedManufacturerName: manufacturerName
     };
     onOpenChat && onOpenChat(tempOrder);
   };
@@ -126,77 +146,88 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
                 Получено откликов: <strong>{responses.length}</strong>
               </p>
 
-              {responses.map((response, index) => (
-                <div
-                  key={`${response.manufacturerId}-${index}`}
-                  className="card border-2 border-gray-200 hover:border-blue-300 transition duration-200"
-                >
-                  <div className="flex flex-col sm:flex-row sm:justify-between gap-4">
-                    <div className="flex-1">
-                      <div className="flex items-center mb-2">
-                        <h3 className="text-lg font-semibold text-gray-900">
-                          {response.manufacturerName}
-                        </h3>
-                        {response.manufacturerVerified && (
-                          <span className="ml-2 text-green-600" title="Верифицированный производитель">
-                            ✅
-                          </span>
+              {responses.map((response, index) => {
+                // Поддержка разных форматов полей из backend
+                const manufacturerId = response.manufacturer_id || response.manufacturerId;
+                const manufacturerName = response.manufacturer_name || response.manufacturerName || response.manufacturer_name;
+                const proposedPrice = response.proposed_price || response.proposedPrice;
+                const proposedDeadline = response.proposed_deadline || response.proposedDeadline;
+                const message = response.message || response.comments || '';
+                const submittedAt = response.submitted_at || response.submittedAt;
+                const isVerified = response.manufacturer_verified || response.manufacturerVerified;
+                
+                return (
+                  <div
+                    key={`${manufacturerId || response.id}-${index}`}
+                    className="card border-2 border-gray-200 hover:border-blue-300 transition duration-200"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:justify-between gap-4">
+                      <div className="flex-1">
+                        <div className="flex items-center mb-2">
+                          <h3 className="text-lg font-semibold text-gray-900">
+                            {manufacturerName || 'Неизвестный производитель'}
+                          </h3>
+                          {isVerified && (
+                            <span className="ml-2 text-green-600" title="Верифицированный производитель">
+                              ✅
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3 text-sm text-gray-600">
+                          <p>
+                            <strong>Цена:</strong> {proposedPrice ? proposedPrice.toLocaleString() : 'Не указана'} сом
+                          </p>
+                          <p>
+                            <strong>Срок выполнения:</strong> {proposedDeadline || 'Не указан'}
+                          </p>
+                          <p className="col-span-full">
+                            <strong>Дата отклика:</strong> {
+                              submittedAt?.toDate ? 
+                                submittedAt.toDate().toLocaleString('ru-RU') : 
+                                (submittedAt ? new Date(submittedAt).toLocaleString('ru-RU') : 'Не указана')
+                            }
+                          </p>
+                        </div>
+
+                        {message && (
+                          <div className="bg-gray-50 rounded-lg p-3 mb-3">
+                            <p className="text-sm text-gray-700">
+                              <strong>Комментарий:</strong>
+                            </p>
+                            <p className="text-sm text-gray-600 mt-1">{message}</p>
+                          </div>
                         )}
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3 text-sm text-gray-600">
-                        <p>
-                          <strong>Цена:</strong> {response.proposedPrice.toLocaleString()} сом
-                        </p>
-                        <p>
-                          <strong>Срок выполнения:</strong> {response.proposedDeadline}
-                        </p>
-                        <p className="col-span-full">
-                          <strong>Дата отклика:</strong> {
-                            response.submittedAt?.toDate ? 
-                              response.submittedAt.toDate().toLocaleString('ru-RU') : 
-                              response.submittedAt
-                          }
-                        </p>
+                      <div className="flex flex-col space-y-2 sm:w-auto w-full">
+                        <button
+                          onClick={() => handleAcceptResponse(response)}
+                          disabled={processing === manufacturerId || order.selectedManufacturerId}
+                          className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
+                        >
+                          {processing === manufacturerId ? 'Обработка...' : '✅ Принять'}
+                        </button>
+
+                        <button
+                          onClick={() => handleOpenChat(response)}
+                          className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
+                        >
+                          💬 Написать
+                        </button>
+
+                        <button
+                          onClick={() => handleRejectResponse(response)}
+                          disabled={processing === manufacturerId || order.selectedManufacturerId}
+                          className="bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
+                        >
+                          {processing === manufacturerId ? 'Обработка...' : '❌ Отклонить'}
+                        </button>
                       </div>
-
-                      {response.comments && (
-                        <div className="bg-gray-50 rounded-lg p-3 mb-3">
-                          <p className="text-sm text-gray-700">
-                            <strong>Комментарий:</strong>
-                          </p>
-                          <p className="text-sm text-gray-600 mt-1">{response.comments}</p>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col space-y-2 sm:w-auto w-full">
-                      <button
-                        onClick={() => handleAcceptResponse(response)}
-                        disabled={processing === response.manufacturerId || order.selectedManufacturerId}
-                        className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
-                      >
-                        {processing === response.manufacturerId ? 'Обработка...' : '✅ Принять'}
-                      </button>
-
-                      <button
-                        onClick={() => handleOpenChat(response)}
-                        className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
-                      >
-                        💬 Написать
-                      </button>
-
-                      <button
-                        onClick={() => handleRejectResponse(response)}
-                        disabled={processing === response.manufacturerId || order.selectedManufacturerId}
-                        className="bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
-                      >
-                        {processing === response.manufacturerId ? 'Обработка...' : '❌ Отклонить'}
-                      </button>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 

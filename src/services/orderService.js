@@ -196,6 +196,10 @@ export const submitOrderResponse = async (orderId, responseData) => {
     return response?.data || response;
   } catch (error) {
     console.error('❌ Ошибка отправки отклика:', error);
+    // Если отклик уже отправлен (409), выбрасываем специальную ошибку
+    if (error?.status === 409 || error?.message?.includes('уже оставили отклик')) {
+      throw new Error('Вы уже оставили отклик на этот заказ. Вы можете отредактировать его.');
+    }
     throw new Error(handleApiError(error, 'Не удалось отправить отклик на заказ'));
   }
 };

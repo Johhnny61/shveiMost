@@ -1243,7 +1243,12 @@ const ResponseModal = ({ order, currentUser, existingResponse, onClose, onSucces
 
     } catch (err) {
       console.error('Ошибка отправки отклика:', err);
-      setError('Не удалось отправить отклик. Попробуйте еще раз.');
+      // Если отклик уже отправлен, показываем более понятное сообщение
+      if (err.message?.includes('уже оставили отклик')) {
+        setError('Вы уже отправили отклик на этот заказ. Закройте окно и обновите страницу, чтобы увидеть его.');
+      } else {
+        setError('Не удалось отправить отклик. Попробуйте еще раз.');
+      }
     } finally {
       setLoading(false);
     }

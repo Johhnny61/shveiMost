@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { 
-  getCustomerOrders, 
+  getCustomerOrders,
+  getOrderById,
   getStatusText, 
   getStatusStyles, 
   updateOrder,
@@ -36,11 +37,30 @@ const CustomerDashboard = () => {
   const [editModal, setEditModal] = useState({ isOpen: false, order: null });
   const [responsesModal, setResponsesModal] = useState({ isOpen: false, order: null });
   const [profileSection, setProfileSection] = useState('info');
+  const [loadingResponses, setLoadingResponses] = useState(false);
 
   // Загружаем заказы при монтировании компонента
   useEffect(() => {
     loadOrders();
   }, [currentUser]);
+
+  /**
+   * Загружает детали заказа с откликами и открывает модальное окно
+   */
+  const handleViewResponses = async (order) => {
+    try {
+      setLoadingResponses(true);
+      // Загружаем детали заказа с откликами
+      const orderWithResponses = await getOrderById(order.id);
+      setResponsesModal({ isOpen: true, order: orderWithResponses });
+    } catch (error) {
+      console.error('Ошибка загрузки откликов:', error);
+      // В случае ошибки открываем модальное окно с исходным заказом
+      setResponsesModal({ isOpen: true, order });
+    } finally {
+      setLoadingResponses(false);
+    }
+  };
 
   /**
    * Загружает заказы пользователя из Firestore
@@ -159,7 +179,7 @@ const CustomerDashboard = () => {
             onRefresh={loadOrders}
             onOpenChat={(order) => setChatModal({ isOpen: true, order })}
             onEditOrder={(order) => setEditModal({ isOpen: true, order })}
-            onViewResponses={(order) => setResponsesModal({ isOpen: true, order })}
+            onViewResponses={handleViewResponses}
             onCreateOrder={() => setActiveTab('create-order')}
           />
         )}
@@ -229,9 +249,16 @@ const CustomerDashboard = () => {
           isOpen={responsesModal.isOpen}
           onClose={() => setResponsesModal({ isOpen: false, order: null })}
           order={responsesModal.order}
-          onSuccess={() => {
-            loadOrders();
-            setResponsesModal({ isOpen: false, order: null });
+          onSuccess={async () => {
+            // Перезагружаем заказы и обновляем заказ в модальном окне
+            await loadOrders();
+            try {
+              const updatedOrder = await getOrderById(responsesModal.order.id);
+              setResponsesModal({ isOpen: true, order: updatedOrder });
+            } catch (error) {
+              console.error('Ошибка обновления откликов:', error);
+              setResponsesModal({ isOpen: false, order: null });
+            }
           }}
           onOpenChat={(order) => {
             setResponsesModal({ isOpen: false, order: null });
@@ -534,9 +561,10 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
           {order.responseCount > 0 && !order.selectedManufacturerId && onViewResponses && (
             <button 
               onClick={() => onViewResponses(order)}
-              className="bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1"
+              disabled={loadingResponses}
+              className="bg-purple-600 hover:bg-purple-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1"
             >
-              📩 Посмотреть отклики ({order.responseCount})
+              {loadingResponses ? '⏳ Загрузка...' : `📩 Посмотреть отклики (${order.responseCount})`}
             </button>
           )}
           {order.selectedManufacturerId && (

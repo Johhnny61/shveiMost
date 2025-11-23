@@ -65,7 +65,11 @@ const OrderPage = () => {
   };
 
   const handleSubmitResponse = () => {
-    setShowResponseModal(true);
+    // Если отклик уже отправлен, открываем в режиме редактирования
+    // Кнопка уже disabled, но на всякий случай проверяем
+    if (!myResponse) {
+      setShowResponseModal(true);
+    }
   };
 
   const handleStatusUpdate = async () => {
@@ -122,7 +126,13 @@ const OrderPage = () => {
   const canManage = isMyOrder || isAssignedManufacturer;
 
   // Получаем существующий отклик производителя
-  const myResponse = order.responses?.find(r => r.manufacturerId === currentUser.id);
+  // Проверяем по manufacturer_id или manufacturerId (поддержка обоих форматов)
+  const myResponse = order.responses?.find(r => 
+    r.manufacturer_id === currentUser.id || 
+    r.manufacturerId === currentUser.id ||
+    r.manufacturer_id === currentUser.uid ||
+    r.manufacturerId === currentUser.uid
+  );
   const isAwaitingConfirmation = order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION;
 
   const statusOptions = [
@@ -152,10 +162,15 @@ const OrderPage = () => {
           {/* Для производителей */}
           {isManufacturer && !isAssignedManufacturer && order.status === 'open' && (
             <button 
-              onClick={handleSubmitResponse}
-              className="btn-primary flex-1 sm:flex-none"
+              onClick={myResponse ? undefined : handleSubmitResponse}
+              disabled={!!myResponse}
+              className={`flex-1 sm:flex-none font-medium py-2 px-4 rounded-lg transition duration-200 ${
+                myResponse 
+                  ? 'bg-orange-500 text-white cursor-not-allowed opacity-75' 
+                  : 'btn-primary'
+              }`}
             >
-              📝 {myResponse ? 'Редактировать отклик' : 'Отправить отклик'}
+              {myResponse ? '✅ Отклик отправлен' : '📝 Отправить отклик'}
             </button>
           )}
 
