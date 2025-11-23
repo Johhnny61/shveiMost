@@ -21,7 +21,10 @@
 1. В проекте Railway нажмите **"+ New"** → **"GitHub Repo"**
 2. Выберите ваш репозиторий
 3. Railway автоматически определит, что это Node.js проект
-4. Установите **Root Directory** в `backend` (если деплоите только backend)
+4. **ВАЖНО:** В настройках сервиса:
+   - **Root Directory**: `backend` (обязательно!)
+   - **Build Command**: `npm ci --production` (или оставьте пустым, Railway установит автоматически)
+   - **Start Command**: `npm start` (уже настроено в package.json)
 
 #### Вариант B: Деплой через Railway CLI
 

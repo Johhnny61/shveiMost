@@ -20,9 +20,12 @@
 ## Шаг 4: Настройка Backend сервиса
 
 1. Railway автоматически определит backend
-2. В настройках сервиса:
-   - **Root Directory**: `backend`
+2. В настройках сервиса → **"Settings"** → **"Source"**:
+   - **Root Directory**: `backend` ⚠️ **ОБЯЗАТЕЛЬНО установите это!**
+   - **Build Command**: оставьте пустым (Railway установит зависимости автоматически)
    - **Start Command**: `npm start` (уже настроено в package.json)
+
+**КРИТИЧЕСКИ ВАЖНО:** Если не установить Root Directory в `backend`, Railway будет искать package.json в корне проекта и не найдет зависимости!
 
 ## Шаг 5: Настройка переменных окружения
 
