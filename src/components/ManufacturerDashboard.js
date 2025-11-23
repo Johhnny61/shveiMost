@@ -1238,13 +1238,19 @@ const ResponseModal = ({ order, currentUser, existingResponse, onClose, onSucces
           });
         }
       } else {
+        // Валидация числового ввода (поддержка дробных цен)
+        const parsedPrice = parseInt(formData.proposedPrice, 10);
+        if (isNaN(parsedPrice) || parsedPrice <= 0) {
+          setError('Цена должна быть положительным числом');
+          setLoading(false);
+          return;
+        }
+        
         // Добавляем новый отклик
-        await submitOrderResponse(order.id, currentUser.id, {
-          manufacturerName: currentUser.name || currentUser.email,
-          company: currentUser.company || currentUser.name || currentUser.email,
-          proposedPrice: formData.proposedPrice,
+        await submitOrderResponse(order.id, {
+          proposedPrice: parsedPrice,
           proposedDeadline: formData.proposedDeadline,
-          message: formData.message
+          message: formData.message || ''
         });
       }
 

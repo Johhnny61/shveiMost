@@ -96,12 +96,31 @@ api.interceptors.response.use(
     }
 
     // Для других ошибок возвращаем стандартный объект ошибки
-    const errorMessage = error.response?.data?.error || error.message || 'Произошла ошибка';
+    // Проверяем, что ответ содержит JSON
+    let errorMessage = 'Произошла ошибка';
+    let errorData = null;
+    
+    if (error.response) {
+      // Проверяем Content-Type ответа
+      const contentType = error.response.headers?.['content-type'] || '';
+      
+      if (contentType.includes('application/json')) {
+        // Это JSON ответ
+        errorData = error.response.data;
+        errorMessage = errorData?.error || errorData?.message || error.message || 'Произошла ошибка';
+      } else {
+        // Это не JSON (возможно HTML или текст)
+        errorMessage = `Ошибка сервера: ${error.response.status} ${error.response.statusText}`;
+        console.error('Сервер вернул не JSON ответ:', contentType, error.response.data);
+      }
+    } else if (error.message) {
+      errorMessage = error.message;
+    }
     
     return Promise.reject({
       message: errorMessage,
       status: error.response?.status,
-      data: error.response?.data
+      data: errorData || error.response?.data
     });
   }
 );

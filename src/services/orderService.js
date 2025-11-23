@@ -186,10 +186,14 @@ export const getOrderById = async (orderId) => {
  */
 export const submitOrderResponse = async (orderId, responseData) => {
   try {
+    // api.post уже возвращает response.data благодаря interceptor
+    // Структура ответа: { success: true, data: {...}, message: "..." }
     const response = await api.post(`/orders/${orderId}/responses`, responseData);
 
     console.log('✅ Отклик на заказ отправлен');
-    return response.data;
+    // response уже является объектом { success, data, message } благодаря interceptor
+    // Возвращаем data из ответа
+    return response?.data || response;
   } catch (error) {
     console.error('❌ Ошибка отправки отклика:', error);
     throw new Error(handleApiError(error, 'Не удалось отправить отклик на заказ'));
