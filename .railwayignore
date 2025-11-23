@@ -1,0 +1,17 @@
+node_modules/
+.git/
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+build/
+dist/
+coverage/
+.nyc_output/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+

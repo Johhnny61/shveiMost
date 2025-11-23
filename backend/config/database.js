@@ -15,8 +15,11 @@ dotenv.config();
 const { Pool } = pg;
 
 // Настройка подключения к PostgreSQL
+// Railway использует DATABASE_URL, но также поддерживаем DATABASE_PUBLIC_URL для обратной совместимости
+const connectionString = process.env.DATABASE_URL || process.env.DATABASE_PUBLIC_URL;
+
 const pool = new Pool({
-  connectionString: process.env.DATABASE_PUBLIC_URL,
+  connectionString: connectionString,
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
   max: 20, // максимум 20 соединений в пуле
   idleTimeoutMillis: 30000, // закрывать неактивные соединения через 30 секунд
