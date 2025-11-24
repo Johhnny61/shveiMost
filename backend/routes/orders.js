@@ -156,7 +156,9 @@ router.get('/', [
       productionStatus: order.production_status,
       productionStatusUpdatedAt: order.production_status_updated_at,
       customerId: order.customer_id,
+      customerName: order.customer_name,
       selectedManufacturerId: order.selected_manufacturer_id,
+      selectedManufacturerName: order.selected_manufacturer_name,
       imageUrls,
       images: imageUrls, // Для обратной совместимости
     tags: order.tags || [],
@@ -212,10 +214,6 @@ router.post('/', requireRoles(['customer', 'admin', 'tester_customer']), [
     .optional()
     .isLength({ max: 255 })
     .withMessage('Ткань слишком длинная'),
-  body('priority')
-    .optional()
-    .isIn(['low', 'normal', 'high'])
-    .withMessage('Приоритет должен быть low, normal или high'),
   body('tags')
     .optional()
     .isArray()
@@ -241,7 +239,6 @@ router.post('/', requireRoles(['customer', 'admin', 'tester_customer']), [
     budget,
     deadline,
     fabric,
-    priority = 'normal',
     tags = [],
     imageUrls = [],
     customer_id,
@@ -298,9 +295,9 @@ router.post('/', requireRoles(['customer', 'admin', 'tester_customer']), [
   const result = await query(`
     INSERT INTO orders (
       customer_id, customer_name, title, category, quantity, 
-      description, budget, deadline, fabric, priority, 
+      description, budget, deadline, fabric, 
       tags, image_urls, status, selected_manufacturer_id, selected_manufacturer_name, work_started_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
     RETURNING *
   `, [
     finalCustomerId,
@@ -312,7 +309,6 @@ router.post('/', requireRoles(['customer', 'admin', 'tester_customer']), [
     budget ? parseInt(budget) : null,
     deadline || null,
     fabric || null,
-    priority,
     tags,
     validImageUrls,
     finalStatus,
@@ -422,7 +418,13 @@ router.get('/:id', [
     ...order,
     // Добавляем camelCase версии полей для совместимости с фронтендом
     customerId: order.customer_id,
+    customerName: order.customer_name,
+    customerEmail: order.customer_email,
+    customerPhone: order.customer_phone,
     selectedManufacturerId: order.selected_manufacturer_id,
+    selectedManufacturerName: order.selected_manufacturer_name,
+    selectedManufacturerEmail: order.selected_manufacturer_email,
+    selectedManufacturerPhone: order.selected_manufacturer_phone,
     productionStatus: order.production_status,
     productionStatusUpdatedAt: order.production_status_updated_at,
     responseCount: responsesResult.rows.length,
@@ -801,7 +803,6 @@ router.put('/:id', [
     budget,
     deadline,
     fabric,
-    priority,
     tags,
     imageUrls,
     status,
@@ -876,10 +877,6 @@ router.put('/:id', [
   if (fabric !== undefined) {
     updateFields.push(`fabric = $${++paramCount}`);
     updateValues.push(fabric || null);
-  }
-  if (priority !== undefined) {
-    updateFields.push(`priority = $${++paramCount}`);
-    updateValues.push(priority);
   }
   if (tags !== undefined) {
     updateFields.push(`tags = $${++paramCount}`);
@@ -1444,7 +1441,8 @@ router.post('/:id/confirm-completion', customerOnly, [
       throw new AppError('Только заказчик может подтвердить получение', 403);
     }
 
-    if (order.production_status !== 'awaiting_confirmation') {
+    // Разрешаем подтверждение для статусов "shipped" и "awaiting_confirmation"
+    if (order.production_status !== 'shipped' && order.production_status !== 'awaiting_confirmation') {
       throw new AppError('Заказ не готов к подтверждению', 400);
     }
 

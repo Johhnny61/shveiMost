@@ -14,7 +14,7 @@ import {
 } from '../services/chatService';
 import { getAllUsers } from '../services/userService';
 import { uploadImage, uploadChatFile } from '../services/uploadService';
-import { getOrderById } from '../services/orderService';
+import { getOrderById, getCategoryText } from '../services/orderService';
 
 const MessengerPage = () => {
   const { currentUser, logout } = useAuth();
@@ -1438,7 +1438,7 @@ const OrderDetailsPanel = ({ order, loading }) => {
           {order.category && (
             <div>
               <p className="text-xs text-gray-500 mb-1">🏷️ Категория</p>
-              <p className="text-sm text-gray-700">{order.category}</p>
+              <p className="text-sm text-gray-700">{getCategoryText(order.category)}</p>
             </div>
           )}
 

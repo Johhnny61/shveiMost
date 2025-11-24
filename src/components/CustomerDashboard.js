@@ -8,7 +8,8 @@ import {
   updateOrder,
   PRODUCTION_STATUSES,
   getProductionStatusText,
-  confirmOrderCompletion
+  confirmOrderCompletion,
+  getCategoryText
 } from '../services/orderService';
 import { getVerifiedManufacturers } from '../services/userService';
 import CreateOrderForm from './CreateOrderForm';
@@ -331,12 +332,9 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-1">
                   <h3 className="text-sm sm:text-base font-semibold text-gray-900 truncate">{order.title}</h3>
-                  {order.priority === 'high' && (
-                    <span className="px-2 py-0.5 bg-red-100 text-red-600 text-xs rounded-full whitespace-nowrap">⚡</span>
-                  )}
                 </div>
                 <div className="flex items-center gap-3 text-xs text-gray-600">
-                  <span>{order.category}</span>
+                  <span>{getCategoryText(order.category)}</span>
                   <span>•</span>
                   <span>{order.quantity} шт.</span>
                   {order.responseCount > 0 && (
@@ -412,11 +410,6 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
       <div className="card">
         <div className="flex flex-wrap items-center gap-2 mb-4">
           <h2 className="text-2xl font-bold text-gray-900">{order.title}</h2>
-          {order.priority === 'high' && (
-            <span className="px-3 py-1 bg-red-100 text-red-600 text-sm rounded-full whitespace-nowrap">
-              ⚡ Срочно
-            </span>
-          )}
           {/* Отображаем производственный статус если заказ в работе, иначе обычный статус */}
           {order.status === 'in_progress' && order.productionStatus ? (
             <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
@@ -443,7 +436,7 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
           </div>
           <div>
             <label className="text-sm font-medium text-gray-600">Категория</label>
-            <p className="text-lg text-gray-900">{order.category}</p>
+            <p className="text-lg text-gray-900">{getCategoryText(order.category)}</p>
           </div>
           <div>
             <label className="text-sm font-medium text-gray-600">Срок выполнения</label>
@@ -488,19 +481,24 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
               <p className="text-lg font-semibold text-blue-700">
                 {getProductionStatusText(order.productionStatus)}
               </p>
-              {order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION && (
+              {(order.productionStatus === PRODUCTION_STATUSES.SHIPPED || 
+                order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION) && (
                 <button
                   onClick={handleConfirmCompletion}
                   disabled={isConfirming}
                   className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isConfirming ? '⏳ Подтверждение...' : '✅ Подтвердить получение'}
+                  {isConfirming ? '⏳ Подтверждение...' : '✅ Принять'}
                 </button>
               )}
             </div>
             {order.productionStatusUpdatedAt && (
               <p className="text-xs text-gray-500 mt-2">
-                Обновлено: {order.productionStatusUpdatedAt.toDate().toLocaleString('ru-RU')}
+                Обновлено: {
+                  order.productionStatusUpdatedAt?.toDate ? 
+                    order.productionStatusUpdatedAt.toDate().toLocaleString('ru-RU') : 
+                    (order.productionStatusUpdatedAt ? new Date(order.productionStatusUpdatedAt).toLocaleString('ru-RU') : 'Не указана')
+                }
               </p>
             )}
           </div>

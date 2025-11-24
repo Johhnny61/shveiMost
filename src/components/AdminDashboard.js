@@ -1608,7 +1608,6 @@ const OrderManagementModal = ({ order, mode, onClose, onSave, onDelete }) => {
     budget: order?.budget || '',
     deadline: order?.deadline || '',
     fabric: order?.fabric || '',
-    priority: order?.priority || 'normal',
     status: order?.status || 'open',
     tags: order?.tags || [],
     imageUrls: filterValidImageUrls(order?.imageUrls || order?.images || []),
@@ -1644,7 +1643,6 @@ const OrderManagementModal = ({ order, mode, onClose, onSave, onDelete }) => {
         budget: order.budget || prev.budget,
         deadline: order.deadline || prev.deadline,
         fabric: order.fabric || prev.fabric,
-        priority: order.priority || prev.priority,
         status: order.status || prev.status,
         tags: order.tags || prev.tags,
         imageUrls: validImageUrls,
@@ -2044,22 +2042,6 @@ const OrderManagementModal = ({ order, mode, onClose, onSave, onDelete }) => {
                   />
                 </div>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Приоритет
-                  </label>
-                  <select
-                    name="priority"
-                    value={formData.priority}
-                    onChange={handleChange}
-                    className="input-field"
-                    disabled={loading}
-                  >
-                    <option value="low">Низкий</option>
-                    <option value="normal">Обычный</option>
-                    <option value="high">Высокий</option>
-                  </select>
-                </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">

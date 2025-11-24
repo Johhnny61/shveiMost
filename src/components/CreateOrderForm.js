@@ -12,12 +12,12 @@ const CreateOrderForm = ({ onSuccess, onCancel }) => {
   const [formData, setFormData] = useState({
     title: '',
     category: '',
+    customCategory: '',
     quantity: '',
     fabric: '',
     description: '',
     budget: '',
-    deadline: '',
-    priority: 'normal'
+    deadline: ''
   });
   
   const [images, setImages] = useState([]);
@@ -29,10 +29,20 @@ const CreateOrderForm = ({ onSuccess, onCancel }) => {
    */
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
+    setFormData(prev => {
+      // Если изменяется категория и выбрано "other", очищаем customCategory
+      if (name === 'category' && value !== 'other') {
+        return {
+          ...prev,
+          [name]: value,
+          customCategory: ''
+        };
+      }
+      return {
+        ...prev,
+        [name]: value
+      };
+    });
   };
 
   /**
@@ -86,6 +96,11 @@ const CreateOrderForm = ({ onSuccess, onCancel }) => {
       return 'Выберите категорию';
     }
     
+    // Если выбрано "Другое", проверяем что указана своя категория
+    if (formData.category === 'other' && !formData.customCategory.trim()) {
+      return 'Укажите название категории';
+    }
+    
     if (!formData.quantity || parseInt(formData.quantity) < 1) {
       return 'Укажите корректное количество';
     }
@@ -122,9 +137,14 @@ const CreateOrderForm = ({ onSuccess, onCancel }) => {
     setError('');
 
     try {
+      // Используем customCategory, если выбрана категория "other"
+      const finalCategory = formData.category === 'other' && formData.customCategory.trim()
+        ? formData.customCategory.trim()
+        : formData.category;
+      
       const orderData = {
         title: formData.title,
-        category: formData.category,
+        category: finalCategory,
         quantity: parseInt(formData.quantity) || 1,
         description: formData.description,
         budget: formData.budget ? parseInt(formData.budget) : null,
@@ -204,6 +224,18 @@ const CreateOrderForm = ({ onSuccess, onCancel }) => {
               <option value="accessories">Аксессуары</option>
               <option value="other">Другое</option>
             </select>
+            {formData.category === 'other' && (
+              <input
+                type="text"
+                name="customCategory"
+                value={formData.customCategory}
+                onChange={handleChange}
+                className="input-field mt-2"
+                placeholder="Введите название категории"
+                required
+                disabled={loading}
+              />
+            )}
           </div>
 
           <div>
@@ -273,22 +305,6 @@ const CreateOrderForm = ({ onSuccess, onCancel }) => {
             />
           </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Приоритет
-            </label>
-            <select
-              name="priority"
-              className="input-field"
-              value={formData.priority}
-              onChange={handleChange}
-              disabled={loading}
-            >
-              <option value="low">Низкий</option>
-              <option value="normal">Обычный</option>
-              <option value="high">Высокий</option>
-            </select>
-          </div>
         </div>
 
         {/* Описание */}

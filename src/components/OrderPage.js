@@ -9,7 +9,8 @@ import {
   PRODUCTION_STATUSES,
   getProductionStatusText,
   updateProductionStatus,
-  confirmOrderCompletion
+  confirmOrderCompletion,
+  getCategoryText
 } from '../services/orderService';
 import { ResponseModal } from './ManufacturerDashboard';
 import ManufacturerProfileModal from './ManufacturerProfileModal';
@@ -272,12 +273,22 @@ const OrderPage = () => {
                 </button>
               )}
               {(order.selectedManufacturerId || order.selected_manufacturer_id) && (
-                <button 
-                  onClick={handleOpenChat}
-                  className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1 sm:flex-none"
-                >
-                  💬 Открыть чат
-                </button>
+                <>
+                  <button 
+                    onClick={handleOpenChat}
+                    className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1 sm:flex-none"
+                  >
+                    💬 Открыть чат
+                  </button>
+                  {isCustomer && (
+                    <button 
+                      onClick={() => setShowManufacturerProfile(true)}
+                      className="bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1 sm:flex-none"
+                    >
+                      👤 Посмотреть производителя
+                    </button>
+                  )}
+                </>
               )}
             </>
           )}
@@ -287,11 +298,6 @@ const OrderPage = () => {
         <div className="card">
           <div className="flex flex-wrap items-center gap-2 mb-4">
             <h1 className="text-2xl font-bold text-gray-900">{order.title}</h1>
-            {order.priority === 'high' && (
-              <span className="px-3 py-1 bg-red-100 text-red-600 text-sm rounded-full whitespace-nowrap">
-                ⚡ Срочно
-              </span>
-            )}
             {/* Отображаем производственный статус если заказ в работе, иначе обычный статус */}
             {order.status === 'in_progress' && order.productionStatus ? (
               <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
@@ -306,17 +312,20 @@ const OrderPage = () => {
 
           {/* Информация о заказе */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
-            <div>
-              <label className="text-sm font-medium text-gray-600">Заказчик</label>
-              <p className="text-lg text-gray-900">{order.customerName}</p>
-            </div>
+            {/* Показываем имя заказчика только для производителей и админов */}
+            {!isCustomer && order.customerName && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Заказчик</label>
+                <p className="text-lg text-gray-900">{order.customerName}</p>
+              </div>
+            )}
             <div>
               <label className="text-sm font-medium text-gray-600">Количество</label>
               <p className="text-lg text-gray-900">{order.quantity} шт.</p>
             </div>
             <div>
               <label className="text-sm font-medium text-gray-600">Категория</label>
-              <p className="text-lg text-gray-900">{order.category}</p>
+              <p className="text-lg text-gray-900">{getCategoryText(order.category)}</p>
             </div>
             <div>
               <label className="text-sm font-medium text-gray-600">Срок выполнения</label>
@@ -367,18 +376,23 @@ const OrderPage = () => {
                 <p className="text-lg font-semibold text-blue-700">
                   {getProductionStatusText(order.productionStatus)}
                 </p>
-                {order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION && (
+                {(order.productionStatus === PRODUCTION_STATUSES.SHIPPED || 
+                  order.productionStatus === PRODUCTION_STATUSES.AWAITING_CONFIRMATION) && (
                   <button
                     onClick={handleConfirmCompletion}
                     className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
                   >
-                    ✅ Подтвердить получение
+                    ✅ Принял
                   </button>
                 )}
               </div>
               {order.productionStatusUpdatedAt && (
                 <p className="text-xs text-gray-500 mt-2">
-                  Обновлено: {order.productionStatusUpdatedAt.toDate().toLocaleString('ru-RU')}
+                  Обновлено: {
+                    order.productionStatusUpdatedAt?.toDate ? 
+                      order.productionStatusUpdatedAt.toDate().toLocaleString('ru-RU') : 
+                      (order.productionStatusUpdatedAt ? new Date(order.productionStatusUpdatedAt).toLocaleString('ru-RU') : 'Не указана')
+                  }
                 </p>
               )}
             </div>
@@ -436,36 +450,55 @@ const OrderPage = () => {
           )}
 
           {/* Изображения заказа */}
-          {(order.imageUrls || order.images) && (order.imageUrls || order.images).length > 0 && (
-            <div className="mb-4">
-              <label className="text-sm font-medium text-gray-600 mb-2 block">Изображения</label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
-                {(order.imageUrls || order.images || []).map((img, idx) => {
-                  // Формируем полный URL, если это относительный путь
-                  let imageUrl = img;
-                  if (img && !img.startsWith('http') && !img.startsWith('data:')) {
-                    // Если это относительный путь, добавляем базовый URL API (без /api)
-                    const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
-                    const baseUrl = apiUrl.replace('/api', ''); // Убираем /api для статических файлов
-                    imageUrl = img.startsWith('/') ? `${baseUrl}${img}` : `${baseUrl}/${img}`;
-                  }
-                  return (
-                    <img 
-                      key={idx} 
-                      src={imageUrl} 
-                      alt={`Изображение ${idx + 1}`} 
-                      className="w-full h-32 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90"
-                      onClick={() => window.open(imageUrl, '_blank')}
-                      onError={(e) => {
-                        console.error('Ошибка загрузки изображения:', img, 'URL:', imageUrl);
-                        e.target.style.display = 'none';
-                      }}
-                    />
-                  );
-                })}
+          {(() => {
+            const imageUrls = order?.imageUrls || order?.images || [];
+            const filteredUrls = imageUrls.filter(url => {
+              // Строгая проверка: только строки, не пустые, не объекты
+              if (!url) return false;
+              if (typeof url === 'object' && url !== null) return false;
+              if (typeof url !== 'string') return false;
+              const trimmed = url.trim();
+              if (trimmed.length === 0 || trimmed === '{}' || trimmed === '[]' || trimmed === '[object Object]') {
+                return false;
+              }
+              return true;
+            });
+            
+            if (filteredUrls.length === 0) {
+              return null;
+            }
+            
+            return (
+              <div className="mb-4">
+                <label className="text-sm font-medium text-gray-600 mb-2 block">Изображения</label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                  {filteredUrls.map((img, idx) => {
+                    // Формируем полный URL, если это относительный путь
+                    let imageUrl = img.trim();
+                    if (imageUrl && !imageUrl.startsWith('http') && !imageUrl.startsWith('data:')) {
+                      // Если это относительный путь, добавляем базовый URL API (без /api)
+                      const apiUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
+                      const baseUrl = apiUrl.replace('/api', ''); // Убираем /api для статических файлов
+                      imageUrl = imageUrl.startsWith('/') ? `${baseUrl}${imageUrl}` : `${baseUrl}/${imageUrl}`;
+                    }
+                    return (
+                      <img 
+                        key={idx} 
+                        src={imageUrl} 
+                        alt={`Изображение ${idx + 1}`} 
+                        className="w-full h-32 object-cover rounded-lg border border-gray-200 cursor-pointer hover:opacity-90"
+                        onClick={() => window.open(imageUrl, '_blank')}
+                        onError={(e) => {
+                          console.error('Ошибка загрузки изображения:', img, 'URL:', imageUrl);
+                          e.target.style.display = 'none';
+                        }}
+                      />
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       </div>
 

@@ -9,15 +9,35 @@ import { uploadOrderImages } from '../services/uploadService';
 const EditOrderModal = ({ isOpen, onClose, order, onSuccess }) => {
   const { currentUser } = useAuth();
   
+  // Определяем начальное состояние категории
+  const getInitialCategoryState = () => {
+    const standardCategories = ['dresses', 'pants', 'shirts', 'outerwear', 'underwear', 'children', 'sportswear', 'accessories'];
+    const orderCategory = order?.category || '';
+    
+    if (!orderCategory) {
+      return { category: '', customCategory: '' };
+    }
+    
+    // Если категория из стандартного списка, используем её
+    if (standardCategories.includes(orderCategory)) {
+      return { category: orderCategory, customCategory: '' };
+    }
+    
+    // Если категория не из стандартного списка, это "Другое"
+    return { category: 'other', customCategory: orderCategory };
+  };
+
+  const initialCategoryState = getInitialCategoryState();
+
   const [formData, setFormData] = useState({
     title: order?.title || '',
-    category: order?.category || '',
+    category: initialCategoryState.category,
+    customCategory: initialCategoryState.customCategory,
     quantity: order?.quantity || '',
     fabric: order?.fabric || '',
     description: order?.description || '',
     budget: order?.budget || '',
     deadline: order?.deadline || '',
-    priority: order?.priority || 'normal',
     customerId: order?.customerId || currentUser?.uid,
     existingImages: order?.imageUrls || []
   });
@@ -31,10 +51,33 @@ const EditOrderModal = ({ isOpen, onClose, order, onSuccess }) => {
    */
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
+    setFormData(prev => {
+      // Если изменяется категория и выбрано "other", очищаем customCategory
+      if (name === 'category' && value !== 'other') {
+        return {
+          ...prev,
+          [name]: value,
+          customCategory: ''
+        };
+      }
+      // Если изменяется категория на "other", проверяем нужно ли установить customCategory
+      if (name === 'category' && value === 'other' && !prev.customCategory) {
+        // Если текущая категория не из стандартного списка, используем её как customCategory
+        const standardCategories = ['dresses', 'pants', 'shirts', 'outerwear', 'underwear', 'children', 'sportswear', 'accessories'];
+        const currentCategory = prev.category;
+        if (currentCategory && !standardCategories.includes(currentCategory)) {
+          return {
+            ...prev,
+            [name]: value,
+            customCategory: currentCategory
+          };
+        }
+      }
+      return {
+        ...prev,
+        [name]: value
+      };
+    });
   };
 
   /**
@@ -91,6 +134,12 @@ const EditOrderModal = ({ isOpen, onClose, order, onSuccess }) => {
   const validateForm = () => {
     if (!formData.title.trim()) return 'Введите название заказа';
     if (!formData.category) return 'Выберите категорию';
+    
+    // Если выбрано "Другое", проверяем что указана своя категория
+    if (formData.category === 'other' && !formData.customCategory.trim()) {
+      return 'Укажите название категории';
+    }
+    
     if (!formData.quantity || parseInt(formData.quantity) < 1) return 'Укажите корректное количество';
     if (!formData.description.trim()) return 'Введите описание заказа';
     if (!formData.deadline) return 'Укажите срок выполнения';
@@ -156,8 +205,19 @@ const EditOrderModal = ({ isOpen, onClose, order, onSuccess }) => {
         }
       }
 
+      // Используем customCategory, если выбрана категория "other"
+      const finalCategory = formData.category === 'other' && formData.customCategory.trim()
+        ? formData.customCategory.trim()
+        : formData.category;
+
+      // Создаем объект данных для обновления с правильной категорией
+      const updateData = {
+        ...formData,
+        category: finalCategory
+      };
+
       // Теперь обновляем заказ с загруженными URL
-      await updateOrder(order.id, formData, newImageUrls);
+      await updateOrder(order.id, updateData, newImageUrls);
       onSuccess && onSuccess();
       onClose();
     } catch (err) {
@@ -219,14 +279,27 @@ const EditOrderModal = ({ isOpen, onClose, order, onSuccess }) => {
                 required
               >
                 <option value="">Выберите категорию</option>
-                <option value="Футболки">Футболки</option>
-                <option value="Толстовки">Толстовки</option>
-                <option value="Платья">Платья</option>
-                <option value="Брюки">Брюки</option>
-                <option value="Куртки">Куртки</option>
-                <option value="Униформа">Униформа</option>
-                <option value="Другое">Другое</option>
+                <option value="dresses">Платья</option>
+                <option value="pants">Брюки/Джинсы</option>
+                <option value="shirts">Рубашки/Блузки</option>
+                <option value="outerwear">Верхняя одежда</option>
+                <option value="underwear">Нижнее белье</option>
+                <option value="children">Детская одежда</option>
+                <option value="sportswear">Спортивная одежда</option>
+                <option value="accessories">Аксессуары</option>
+                <option value="other">Другое</option>
               </select>
+              {formData.category === 'other' && (
+                <input
+                  type="text"
+                  name="customCategory"
+                  value={formData.customCategory}
+                  onChange={handleChange}
+                  className="input-field mt-2"
+                  placeholder="Введите название категории"
+                  required
+                />
+              )}
             </div>
 
             <div>
