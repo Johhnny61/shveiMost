@@ -382,7 +382,7 @@ const OrderPage = () => {
                     onClick={handleConfirmCompletion}
                     className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200"
                   >
-                    ✅ Принял
+                    ✅ Принять
                   </button>
                 )}
               </div>
