@@ -13,6 +13,8 @@ import {
 } from '../services/orderService';
 import { ResponseModal } from './ManufacturerDashboard';
 import ManufacturerProfileModal from './ManufacturerProfileModal';
+import EditOrderModal from './EditOrderModal';
+import ResponsesModal from './ResponsesModal';
 
 /**
  * Страница детального просмотра заказа
@@ -22,11 +24,14 @@ const OrderPage = () => {
   const { orderId } = useParams();
   const navigate = useNavigate();
   const { currentUser } = useAuth();
-  const { showSuccess, showError, showConfirm } = useDialog();
+  const { success: showSuccess, error: showError, confirm: showConfirm } = useDialog();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showResponseModal, setShowResponseModal] = useState(false);
   const [showManufacturerProfile, setShowManufacturerProfile] = useState(false);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [showResponsesModal, setShowResponsesModal] = useState(false);
+  const [loadingResponses, setLoadingResponses] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [selectedStatus, setSelectedStatus] = useState('');
 
@@ -38,6 +43,7 @@ const OrderPage = () => {
     try {
       setLoading(true);
       const orderData = await getOrderById(orderId);
+      console.log('📦 Загруженные данные заказа:', orderData);
       
       if (!orderData) {
         showError('Заказ не найден');
@@ -45,8 +51,11 @@ const OrderPage = () => {
         return;
       }
       
+      const productionStatus = orderData.productionStatus || orderData.production_status;
+      console.log('🔄 Устанавливаем productionStatus:', productionStatus);
+      
       setOrder(orderData);
-      setSelectedStatus(orderData.productionStatus || PRODUCTION_STATUSES.AWAITING_PAYMENT);
+      setSelectedStatus(productionStatus || PRODUCTION_STATUSES.AWAITING_PAYMENT);
     } catch (error) {
       console.error('Ошибка загрузки заказа:', error);
       showError('Ошибка загрузки заказа');
@@ -61,7 +70,16 @@ const OrderPage = () => {
   };
 
   const handleOpenChat = () => {
-    navigate('/messenger', { state: { orderId: order.id } });
+    const manufacturerId = order.selectedManufacturerId || order.selected_manufacturer_id;
+    const manufacturerName = order.selectedManufacturerName || order.selected_manufacturer_name;
+    
+    navigate('/messenger', { 
+      state: { 
+        orderId: order.id,
+        manufacturerId: manufacturerId,
+        manufacturerName: manufacturerName
+      } 
+    });
   };
 
   const handleSubmitResponse = () => {
@@ -72,15 +90,61 @@ const OrderPage = () => {
     }
   };
 
+  /**
+   * Загружает детали заказа с откликами и открывает модальное окно просмотра откликов
+   */
+  const handleViewResponses = async () => {
+    try {
+      setLoadingResponses(true);
+      // Загружаем детали заказа с откликами
+      const orderWithResponses = await getOrderById(order.id);
+      setOrder(orderWithResponses); // Обновляем заказ с откликами
+      setShowResponsesModal(true);
+    } catch (error) {
+      console.error('Ошибка загрузки откликов:', error);
+      showError('Не удалось загрузить отклики');
+    } finally {
+      setLoadingResponses(false);
+    }
+  };
+
+  /**
+   * Открывает модальное окно редактирования заказа
+   */
+  const handleEditOrder = () => {
+    setShowEditModal(true);
+  };
+
   const handleStatusUpdate = async () => {
     try {
       setIsUpdatingStatus(true);
-      await updateProductionStatus(order.id, selectedStatus, currentUser.id);
-      showSuccess('Статус успешно обновлен');
-      loadOrder();
+      // updateProductionStatus возвращает { success: true, data: {...}, message: "..." }
+      const result = await updateProductionStatus(order.id, selectedStatus);
+      console.log('📦 Результат обновления статуса:', result);
+      
+      // Извлекаем данные из ответа API
+      const updatedOrder = result?.data || result;
+      console.log('📦 Обновленный заказ:', updatedOrder);
+      
+      if (updatedOrder) {
+        const newProductionStatus = updatedOrder.productionStatus || updatedOrder.production_status || selectedStatus;
+        console.log('🔄 Устанавливаем новый статус:', newProductionStatus);
+        
+        // Обновляем локальное состояние сразу после успешного обновления
+        setOrder(prevOrder => ({
+          ...prevOrder,
+          productionStatus: newProductionStatus,
+          production_status: newProductionStatus
+        }));
+        setSelectedStatus(newProductionStatus);
+      }
+      
+      await showSuccess('Статус успешно обновлен');
+      // Перезагружаем заказ для получения актуальных данных
+      await loadOrder();
     } catch (error) {
       console.error('Ошибка обновления статуса:', error);
-      showError(error.message || 'Ошибка обновления статуса');
+      await showError(error.message || 'Ошибка обновления статуса');
     } finally {
       setIsUpdatingStatus(false);
     }
@@ -121,9 +185,13 @@ const OrderPage = () => {
 
   const isManufacturer = currentUser.role === 'manufacturer' || currentUser.role === 'tester_manufacturer';
   const isCustomer = currentUser.role === 'customer' || currentUser.role === 'tester_customer';
-  const isMyOrder = order.customerId === currentUser.id;
-  const isAssignedManufacturer = order.selectedManufacturerId === currentUser.id;
+  // Проверяем по обоим форматам полей (snake_case и camelCase)
+  const isMyOrder = (order.customer_id === currentUser.id || order.customerId === currentUser.id);
+  const isAssignedManufacturer = order.selectedManufacturerId === currentUser.id || order.selected_manufacturer_id === currentUser.id;
   const canManage = isMyOrder || isAssignedManufacturer;
+  
+  // Получаем responseCount в обоих форматах
+  const responseCount = order.responseCount || order.response_count || (order.responses ? order.responses.length : 0);
 
   // Получаем существующий отклик производителя
   // Проверяем по manufacturer_id или manufacturerId (поддержка обоих форматов)
@@ -184,13 +252,34 @@ const OrderPage = () => {
           )}
 
           {/* Для заказчиков */}
-          {isCustomer && isMyOrder && order.selectedManufacturerId && (
-            <button 
-              onClick={handleOpenChat}
-              className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1 sm:flex-none"
-            >
-              💬 Открыть чат
-            </button>
+          {isCustomer && isMyOrder && (
+            <>
+              {order.status === 'open' && (
+                <button 
+                  onClick={handleEditOrder}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1 sm:flex-none"
+                >
+                  ✏️ Редактировать заказ
+                </button>
+              )}
+              {responseCount > 0 && !order.selectedManufacturerId && !order.selected_manufacturer_id && (
+                <button 
+                  onClick={handleViewResponses}
+                  disabled={loadingResponses}
+                  className="bg-purple-600 hover:bg-purple-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1 sm:flex-none"
+                >
+                  {loadingResponses ? '⏳ Загрузка...' : `📩 Просмотр откликов (${responseCount})`}
+                </button>
+              )}
+              {(order.selectedManufacturerId || order.selected_manufacturer_id) && (
+                <button 
+                  onClick={handleOpenChat}
+                  className="bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 flex-1 sm:flex-none"
+                >
+                  💬 Открыть чат
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -203,9 +292,16 @@ const OrderPage = () => {
                 ⚡ Срочно
               </span>
             )}
-            <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
-              {getStatusText(order.status)}
-            </span>
+            {/* Отображаем производственный статус если заказ в работе, иначе обычный статус */}
+            {order.status === 'in_progress' && order.productionStatus ? (
+              <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
+                {getProductionStatusText(order.productionStatus)}
+              </span>
+            ) : (
+              <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
+                {getStatusText(order.status)}
+              </span>
+            )}
           </div>
 
           {/* Информация о заказе */}
@@ -392,6 +488,54 @@ const OrderPage = () => {
         <ManufacturerProfileModal
           manufacturerId={order.selectedManufacturerId}
           onClose={() => setShowManufacturerProfile(false)}
+        />
+      )}
+
+      {/* Модалка редактирования заказа */}
+      {showEditModal && order && (
+        <EditOrderModal
+          isOpen={showEditModal}
+          onClose={() => setShowEditModal(false)}
+          order={order}
+          onSuccess={async () => {
+            await loadOrder();
+            setShowEditModal(false);
+            showSuccess('Заказ успешно обновлен');
+          }}
+        />
+      )}
+
+      {/* Модалка просмотра откликов */}
+      {showResponsesModal && order && (
+        <ResponsesModal
+          isOpen={showResponsesModal}
+          onClose={() => setShowResponsesModal(false)}
+          order={order}
+          onSuccess={async () => {
+            // Перезагружаем заказ после принятия/отклонения отклика
+            await loadOrder();
+            // Обновляем заказ в модальном окне
+            try {
+              const updatedOrder = await getOrderById(order.id);
+              setOrder(updatedOrder);
+            } catch (error) {
+              console.error('Ошибка обновления откликов:', error);
+              setShowResponsesModal(false);
+            }
+          }}
+          onOpenChat={(order) => {
+            setShowResponsesModal(false);
+            const manufacturerId = order.selectedManufacturerId || order.selected_manufacturer_id;
+            const manufacturerName = order.selectedManufacturerName || order.selected_manufacturer_name;
+            
+            navigate('/messenger', { 
+              state: { 
+                orderId: order.id,
+                manufacturerId: manufacturerId,
+                manufacturerName: manufacturerName
+              } 
+            });
+          }}
         />
       )}
     </div>

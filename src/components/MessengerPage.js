@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { 
   sendMessage, 
   sendImage, 
@@ -14,10 +14,12 @@ import {
 } from '../services/chatService';
 import { getAllUsers } from '../services/userService';
 import { uploadImage, uploadChatFile } from '../services/uploadService';
+import { getOrderById } from '../services/orderService';
 
 const MessengerPage = () => {
   const { currentUser, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [chats, setChats] = useState([]);
   const [selectedChat, setSelectedChat] = useState(null);
   const [orderDetails, setOrderDetails] = useState(null);
@@ -106,13 +108,17 @@ const MessengerPage = () => {
 
   // Загружаем детали заказа когда выбран чат (не direct)
   useEffect(() => {
-    if (!selectedChat || selectedChat.isDirect || selectedChat.orderId.startsWith('direct_')) {
+    if (!selectedChat || selectedChat.isDirect || !selectedChat.orderId || selectedChat.orderId.startsWith('direct_')) {
       setOrderDetails(null);
       return;
     }
     
-    loadOrderDetails(selectedChat.orderId);
-  }, [selectedChat]);
+    // Используем только orderId для предотвращения бесконечного цикла
+    const orderId = selectedChat.orderId;
+    if (orderId) {
+      loadOrderDetails(orderId);
+    }
+  }, [selectedChat?.orderId]);
 
   const loadChats = async () => {
     try {
@@ -137,6 +143,71 @@ const MessengerPage = () => {
       console.log('✅ Итого чатов для отображения:', formattedChats.length);
       setChats(formattedChats);
       setLoading(false);
+      
+      // После загрузки чатов проверяем location.state
+      if (location.state?.orderId) {
+        const orderId = location.state.orderId;
+        const manufacturerId = location.state.manufacturerId;
+        const manufacturerName = location.state.manufacturerName;
+        
+        // Ищем чат для этого заказа
+        let chat = formattedChats.find(c => c.orderId === orderId);
+        
+        if (chat) {
+          // Если чат найден, используем его, но обновляем имя производителя если нужно
+          if (manufacturerName && (chat.chatPartnerName === 'Неизвестный' || !chat.chatPartnerName)) {
+            chat.chatPartnerName = manufacturerName;
+          }
+          setSelectedChat({ ...chat });
+        } else if (manufacturerId) {
+          // Если чат не найден, но есть manufacturerId, создаем временный чат
+          // Загружаем детали заказа, чтобы получить актуальную информацию
+          try {
+            const orderData = await getOrderById(orderId);
+            // Пробуем получить имя производителя из разных источников
+            let finalManufacturerName = manufacturerName;
+            
+            if (!finalManufacturerName) {
+              finalManufacturerName = orderData.selectedManufacturerName || 
+                                     orderData.selected_manufacturer_name;
+            }
+            
+            // Если не нашли в заказе, ищем в откликах
+            if (!finalManufacturerName && orderData.responses && orderData.responses.length > 0) {
+              const response = orderData.responses.find(r => 
+                (r.manufacturer_id || r.manufacturerId) === manufacturerId
+              );
+              if (response) {
+                finalManufacturerName = response.manufacturer_name || response.manufacturerName;
+              }
+            }
+            
+            setSelectedChat({
+              id: orderId,
+              orderId: orderId,
+              isDirect: false,
+              chatPartnerName: finalManufacturerName || 'Производитель',
+              manufacturerId: manufacturerId
+            });
+          } catch (error) {
+            console.error('Ошибка загрузки заказа для чата:', error);
+            // Используем данные из location.state как fallback
+            setSelectedChat({
+              id: orderId,
+              orderId: orderId,
+              isDirect: false,
+              chatPartnerName: manufacturerName || 'Производитель',
+              manufacturerId: manufacturerId
+            });
+          }
+        } else {
+          // Если только orderId, пытаемся найти чат
+          const foundChat = formattedChats.find(c => c.orderId === orderId);
+          if (foundChat) {
+            setSelectedChat(foundChat);
+          }
+        }
+      }
     } catch (error) {
       console.error('❌ Ошибка загрузки чатов:', error);
       setChats([]);
@@ -402,17 +473,16 @@ const MessengerPage = () => {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  /**
+   * Загружает детали заказа по ID через API
+   */
   const loadOrderDetails = async (orderId) => {
     try {
       setLoadingOrderDetails(true);
-      const orderDoc = await getDoc(doc(db, 'orders', orderId));
+      const orderData = await getOrderById(orderId);
       
-      if (orderDoc.exists()) {
-        const orderData = orderDoc.data();
-        setOrderDetails({
-          id: orderDoc.id,
-          ...orderData
-        });
+      if (orderData) {
+        setOrderDetails(orderData);
       } else {
         setOrderDetails(null);
       }
@@ -1311,10 +1381,11 @@ const OrderDetailsPanel = ({ order, loading }) => {
               {(order.imageUrls || order.images || []).map((img, index) => {
                 // Формируем полный URL, если это относительный путь
                 let imageUrl = img;
-                if (img && !img.startsWith('http') && !img.startsWith('data:')) {
-                  // Если это относительный путь, добавляем базовый URL API
-                  const baseUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001';
-                  imageUrl = img.startsWith('/') ? `${baseUrl}${img}` : `${baseUrl}/${img}`;
+                if (img && typeof img === 'string' && !img.startsWith('http') && !img.startsWith('data:')) {
+                  // Убираем /api из URL для статических файлов
+                  const apiBaseUrl = process.env.REACT_APP_API_URL || 'http://localhost:3001/api';
+                  const baseUrlForStatic = apiBaseUrl.endsWith('/api') ? apiBaseUrl.slice(0, -4) : apiBaseUrl;
+                  imageUrl = img.startsWith('/') ? `${baseUrlForStatic}${img}` : `${baseUrlForStatic}${img}`;
                 }
                 return (
                   <img

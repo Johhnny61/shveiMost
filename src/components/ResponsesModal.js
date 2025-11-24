@@ -1,15 +1,13 @@
 import React, { useState } from 'react';
-import { acceptResponse, rejectResponse } from '../services/orderService';
-import { useDialog } from '../contexts/DialogContext';
+import ResponseDetailModal from './ResponseDetailModal';
 
 /**
- * Модальное окно просмотра откликов на заказ
- * Позволяет заказчику просматривать отклики производителей
- * И принимать или отклонять их
+ * Модальное окно просмотра списка откликов на заказ
+ * Показывает простой список откликов
+ * При клике на отклик открывается модальное окно с деталями производителя
  */
 const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
-  const [processing, setProcessing] = useState(null);
-  const { confirm, alert: showAlert } = useDialog();
+  const [selectedResponse, setSelectedResponse] = useState(null);
 
   if (!isOpen || !order) return null;
 
@@ -25,94 +23,10 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
   }
 
   /**
-   * Принять отклик производителя
+   * Открыть модальное окно с деталями отклика
    */
-  const handleAcceptResponse = async (response) => {
-    const manufacturerName = response.manufacturer_name || response.manufacturerName || 'производителя';
-    const proposedPrice = response.proposed_price || response.proposedPrice || 'не указана';
-    const proposedDeadline = response.proposed_deadline || response.proposedDeadline || 'не указан';
-    
-    const confirmed = await confirm(
-      `Принять отклик от ${manufacturerName}?\n\nЦена: ${proposedPrice} сом\nСрок: ${proposedDeadline}\n\nВы сможете обсудить детали в чате.`,
-      'Подтверждение принятия отклика'
-    );
-
-    if (!confirmed) return;
-
-    try {
-      const manufacturerId = response.manufacturer_id || response.manufacturerId;
-      setProcessing(manufacturerId);
-
-      // Используем сервисную функцию для принятия отклика
-      // Передаем responseId (id отклика из базы данных)
-      const responseId = response.id || response.responseId;
-      if (!responseId) {
-        throw new Error('ID отклика не найден');
-      }
-
-      await acceptResponse(order.id, responseId);
-
-      await showAlert('Отклик принят! Теперь вы можете общаться с производителем в чате.', 'Успех');
-      onSuccess && onSuccess();
-      onClose();
-    } catch (error) {
-      console.error('Ошибка принятия отклика:', error);
-      await showAlert('Не удалось принять отклик. Попробуйте еще раз.', 'Ошибка');
-    } finally {
-      setProcessing(null);
-    }
-  };
-
-  /**
-   * Отклонить отклик производителя
-   */
-  const handleRejectResponse = async (response) => {
-    const manufacturerName = response.manufacturer_name || response.manufacturerName || 'производителя';
-    
-    const confirmed = await confirm(
-      `Отклонить отклик от ${manufacturerName}?`,
-      'Подтверждение отклонения'
-    );
-
-    if (!confirmed) return;
-
-    try {
-      const manufacturerId = response.manufacturer_id || response.manufacturerId;
-      setProcessing(manufacturerId);
-
-      // Используем сервисную функцию для отклонения отклика
-      // Передаем responseId (id отклика из базы данных)
-      const responseId = response.id || response.responseId;
-      if (!responseId) {
-        throw new Error('ID отклика не найден');
-      }
-
-      await rejectResponse(order.id, responseId);
-
-      await showAlert('Отклик отклонен', 'Выполнено');
-      onSuccess && onSuccess();
-    } catch (error) {
-      console.error('Ошибка отклонения отклика:', error);
-      await showAlert('Не удалось отклонить отклик. Попробуйте еще раз.', 'Ошибка');
-    } finally {
-      setProcessing(null);
-    }
-  };
-
-  /**
-   * Открыть чат с производителем
-   */
-  const handleOpenChat = (response) => {
-    // Создаем временный объект заказа с данными производителя
-    const manufacturerId = response.manufacturer_id || response.manufacturerId;
-    const manufacturerName = response.manufacturer_name || response.manufacturerName;
-    
-    const tempOrder = {
-      ...order,
-      selectedManufacturerId: manufacturerId,
-      selectedManufacturerName: manufacturerName
-    };
-    onOpenChat && onOpenChat(tempOrder);
+  const handleViewResponse = (response) => {
+    setSelectedResponse(response);
   };
 
   return (
@@ -125,7 +39,6 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
           <button
             onClick={onClose}
             className="text-gray-400 hover:text-gray-600 text-2xl"
-            disabled={processing}
           >
             ×
           </button>
@@ -149,23 +62,23 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
               {responses.map((response, index) => {
                 // Поддержка разных форматов полей из backend
                 const manufacturerId = response.manufacturer_id || response.manufacturerId;
-                const manufacturerName = response.manufacturer_name || response.manufacturerName || response.manufacturer_name;
+                const manufacturerName = response.manufacturer_name || response.manufacturerName || 'Неизвестный производитель';
                 const proposedPrice = response.proposed_price || response.proposedPrice;
                 const proposedDeadline = response.proposed_deadline || response.proposedDeadline;
-                const message = response.message || response.comments || '';
                 const submittedAt = response.submitted_at || response.submittedAt;
                 const isVerified = response.manufacturer_verified || response.manufacturerVerified;
                 
                 return (
                   <div
                     key={`${manufacturerId || response.id}-${index}`}
-                    className="card border-2 border-gray-200 hover:border-blue-300 transition duration-200"
+                    onClick={() => handleViewResponse(response)}
+                    className="card border-2 border-gray-200 hover:border-blue-300 transition duration-200 cursor-pointer"
                   >
                     <div className="flex flex-col sm:flex-row sm:justify-between gap-4">
                       <div className="flex-1">
                         <div className="flex items-center mb-2">
                           <h3 className="text-lg font-semibold text-gray-900">
-                            {manufacturerName || 'Неизвестный производитель'}
+                            {manufacturerName}
                           </h3>
                           {isVerified && (
                             <span className="ml-2 text-green-600" title="Верифицированный производитель">
@@ -174,7 +87,7 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
                           )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3 text-sm text-gray-600">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-gray-600">
                           <p>
                             <strong>Цена:</strong> {proposedPrice ? proposedPrice.toLocaleString() : 'Не указана'} сом
                           </p>
@@ -189,40 +102,10 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
                             }
                           </p>
                         </div>
-
-                        {message && (
-                          <div className="bg-gray-50 rounded-lg p-3 mb-3">
-                            <p className="text-sm text-gray-700">
-                              <strong>Комментарий:</strong>
-                            </p>
-                            <p className="text-sm text-gray-600 mt-1">{message}</p>
-                          </div>
-                        )}
                       </div>
 
-                      <div className="flex flex-col space-y-2 sm:w-auto w-full">
-                        <button
-                          onClick={() => handleAcceptResponse(response)}
-                          disabled={processing === manufacturerId || order.selectedManufacturerId}
-                          className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
-                        >
-                          {processing === manufacturerId ? 'Обработка...' : '✅ Принять'}
-                        </button>
-
-                        <button
-                          onClick={() => handleOpenChat(response)}
-                          className="bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
-                        >
-                          💬 Написать
-                        </button>
-
-                        <button
-                          onClick={() => handleRejectResponse(response)}
-                          disabled={processing === manufacturerId || order.selectedManufacturerId}
-                          className="bg-red-600 hover:bg-red-700 disabled:bg-gray-400 text-white font-medium py-2 px-4 rounded-lg transition duration-200 text-sm"
-                        >
-                          {processing === manufacturerId ? 'Обработка...' : '❌ Отклонить'}
-                        </button>
+                      <div className="flex items-center">
+                        <span className="text-blue-600 font-medium">👁️ Просмотреть детали</span>
                       </div>
                     </div>
                   </div>
@@ -245,12 +128,25 @@ const ResponsesModal = ({ isOpen, onClose, order, onSuccess, onOpenChat }) => {
           <button
             onClick={onClose}
             className="btn-secondary w-full sm:w-auto"
-            disabled={processing}
           >
             Закрыть
           </button>
         </div>
       </div>
+
+      {/* Модальное окно деталей отклика */}
+      {selectedResponse && (
+        <ResponseDetailModal
+          isOpen={!!selectedResponse}
+          onClose={() => setSelectedResponse(null)}
+          order={order}
+          response={selectedResponse}
+          onSuccess={async () => {
+            await onSuccess();
+            setSelectedResponse(null);
+          }}
+        />
+      )}
     </div>
   );
 };

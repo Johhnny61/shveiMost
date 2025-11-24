@@ -16,22 +16,37 @@ const { Pool } = pg;
 
 // Настройка подключения к PostgreSQL
 // Railway использует DATABASE_URL, но также поддерживаем DATABASE_PUBLIC_URL для обратной совместимости
-const connectionString = process.env.DATABASE_URL || process.env.DATABASE_PUBLIC_URL;
+// Для локальной разработки можно использовать локальную базу данных
+const connectionString = process.env.DATABASE_URL || process.env.DATABASE_PUBLIC_URL || 
+  (process.env.NODE_ENV !== 'production' ? 
+    `postgresql://${process.env.DB_USER || 'postgres'}:${process.env.DB_PASSWORD || 'postgres'}@${process.env.DB_HOST || 'localhost'}:${process.env.DB_PORT || 5432}/${process.env.DB_NAME || 'shveimost'}` : 
+    null
+  );
 
 // Проверка наличия строки подключения
 if (!connectionString) {
   console.error('❌ Ошибка: DATABASE_URL или DATABASE_PUBLIC_URL не установлены в переменных окружения!');
   console.error('💡 Для Railway: убедитесь, что база данных PostgreSQL добавлена в проект и переменная DATABASE_URL установлена автоматически');
-  console.error('💡 Для локальной разработки: добавьте DATABASE_PUBLIC_URL в .env файл');
+  console.error('💡 Для локальной разработки:');
+  console.error('   1. Установите PostgreSQL локально');
+  console.error('   2. Создайте базу данных: createdb shveimost');
+  console.error('   3. Добавьте в .env файл:');
+  console.error('      DATABASE_URL=postgresql://postgres:postgres@localhost:5432/shveimost');
+  console.error('      ИЛИ используйте переменные: DB_USER, DB_PASSWORD, DB_HOST, DB_PORT, DB_NAME');
   throw new Error('Database connection string is not configured');
 }
 
+// Определяем, нужен ли SSL (для production обычно нужен, для localhost - нет)
+const isProduction = process.env.NODE_ENV === 'production';
+const isLocalhost = connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
+const needsSSL = isProduction && !isLocalhost;
+
 const pool = new Pool({
   connectionString: connectionString,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
+  ssl: needsSSL ? { rejectUnauthorized: false } : false,
   max: 20, // максимум 20 соединений в пуле
   idleTimeoutMillis: 30000, // закрывать неактивные соединения через 30 секунд
-  connectionTimeoutMillis: 2000, // таймаут подключения 2 секунды
+  connectionTimeoutMillis: 10000, // таймаут подключения 10 секунд (увеличено для локальной разработки)
 });
 
 /**
@@ -328,6 +343,11 @@ const runMigrations = async () => {
  */
 export const initDatabase = async () => {
   try {
+    // Проверяем подключение к базе данных
+    console.log('🔌 Проверка подключения к базе данных...');
+    await pool.query('SELECT NOW()');
+    console.log('✅ Подключение к базе данных установлено');
+    
     console.log('📊 Создание таблиц базы данных...');
     
     await pool.query(createTablesSQL);
@@ -341,7 +361,22 @@ export const initDatabase = async () => {
     await createDefaultAdmin();
     
   } catch (error) {
-    console.error('❌ Ошибка инициализации базы данных:', error);
+    console.error('❌ Ошибка инициализации базы данных:', error.message);
+    if (error.code === 'ECONNREFUSED') {
+      console.error('💡 База данных недоступна. Проверьте:');
+      console.error('   1. PostgreSQL запущен локально? (brew services start postgresql@14)');
+      console.error('   2. Правильный ли DATABASE_URL в .env файле?');
+      console.error('   3. Создана ли база данных? (createdb shveimost)');
+    } else if (error.code === 'ETIMEDOUT' || error.message.includes('timeout')) {
+      console.error('💡 Таймаут подключения. Проверьте:');
+      console.error('   1. База данных доступна по указанному адресу?');
+      console.error('   2. Правильный ли хост и порт в DATABASE_URL?');
+      console.error('   3. Не блокирует ли файрвол подключение?');
+    } else if (error.code === '28P01') {
+      console.error('💡 Ошибка аутентификации. Проверьте:');
+      console.error('   1. Правильный ли пароль в DATABASE_URL?');
+      console.error('   2. Существует ли пользователь базы данных?');
+    }
     throw error;
   }
 };
@@ -424,23 +459,40 @@ export const transaction = async (callback) => {
 
 /**
  * Закрытие подключения к базе данных
+ * Защита от повторного вызова pool.end()
  */
+let isClosing = false;
 export const closeDatabase = async () => {
-  await pool.end();
-  console.log('📊 База данных отключена');
+  if (isClosing) {
+    console.log('📊 База данных уже закрывается...');
+    return;
+  }
+  
+  isClosing = true;
+  try {
+    if (pool && !pool.ended) {
+      await pool.end();
+      console.log('📊 База данных отключена');
+    }
+  } catch (error) {
+    console.error('❌ Ошибка при закрытии базы данных:', error);
+  }
 };
 
 // Обработка закрытия приложения
-process.on('SIGINT', async () => {
-  console.log('📊 Закрытие подключения к базе данных...');
+let isShuttingDown = false;
+const gracefulShutdown = async (signal) => {
+  if (isShuttingDown) {
+    return;
+  }
+  isShuttingDown = true;
+  
+  console.log(`📊 Получен сигнал ${signal}, закрытие подключения к базе данных...`);
   await closeDatabase();
   process.exit(0);
-});
+};
 
-process.on('SIGTERM', async () => {
-  console.log('📊 Закрытие подключения к базе данных...');
-  await closeDatabase();
-  process.exit(0);
-});
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 export default pool;

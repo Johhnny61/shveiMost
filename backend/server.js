@@ -72,23 +72,36 @@ app.use(cors({
   credentials: true
 }));
 
-// Ограничение запросов
+// Ограничение запросов (настраивается через .env)
+// Убрана проверка по IP - используется глобальный счетчик для всех запросов
+const RATE_LIMIT_ENABLED = process.env.RATE_LIMIT_ENABLED !== 'false'; // По умолчанию включено
+const RATE_LIMIT_WINDOW_MS = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000', 10); // 15 минут по умолчанию
+const RATE_LIMIT_MAX_REQUESTS = parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '10000', 10); // 10000 запросов по умолчанию
+const AUTH_RATE_LIMIT_MAX = parseInt(process.env.AUTH_RATE_LIMIT_MAX || '1000', 10); // 1000 попыток входа по умолчанию
+
+// Глобальный счетчик без привязки к IP (keyGenerator возвращает одинаковый ключ для всех)
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 минут
-  max: 1000, // максимум 1000 запросов с одного IP за 15 минут
-  trustProxy: true, // Доверять заголовкам прокси для правильной идентификации IP
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: RATE_LIMIT_MAX_REQUESTS,
+  skip: () => !RATE_LIMIT_ENABLED, // Отключаем если RATE_LIMIT_ENABLED=false
+  keyGenerator: () => 'global', // Все запросы используют один ключ (без привязки к IP)
   message: {
-    error: 'Слишком много запросов с вашего IP, попробуйте позже.'
+    error: 'Слишком много запросов, попробуйте позже.'
   }
 });
-app.use(limiter);
 
-// Специальное ограничение для аутентификации (увеличено для разработки)
+if (RATE_LIMIT_ENABLED) {
+  app.use(limiter);
+}
+
+// Специальное ограничение для аутентификации (настраивается через .env)
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 минут
-  max: 100, // максимум 100 попыток входа за 15 минут (для разработки)
+  windowMs: RATE_LIMIT_WINDOW_MS,
+  max: AUTH_RATE_LIMIT_MAX,
+  skip: () => !RATE_LIMIT_ENABLED, // Отключаем если RATE_LIMIT_ENABLED=false
+  keyGenerator: () => 'auth-global', // Все запросы аутентификации используют один ключ
   message: {
-    error: 'Слишком много попыток входа, попробуйте через 15 минут.'
+    error: 'Слишком много попыток входа, попробуйте позже.'
   }
 });
 

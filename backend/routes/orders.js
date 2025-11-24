@@ -98,9 +98,9 @@ router.get('/', [
       // Исключаем открытые заказы - показываем только те, что в работе или завершены
       conditions.push(`o.status != 'open'`);
     } else {
-      // Иначе производитель видит открытые заказы и заказы где он выбран исполнителем
-    conditions.push(`(o.status = 'open' OR o.selected_manufacturer_id = $${++paramCount})`);
-    params.push(userId);
+      // Иначе производитель видит только открытые заказы (не в работе)
+      // Заказы в работе (in_progress) показываются только в "моих заказах"
+      conditions.push(`o.status = 'open'`);
     }
   }
   // Администратор видит все заказы (условие не добавляется)
@@ -152,6 +152,11 @@ router.get('/', [
     
     return {
     ...order,
+      // Добавляем camelCase версии полей для совместимости с фронтендом
+      productionStatus: order.production_status,
+      productionStatusUpdatedAt: order.production_status_updated_at,
+      customerId: order.customer_id,
+      selectedManufacturerId: order.selected_manufacturer_id,
       imageUrls,
       images: imageUrls, // Для обратной совместимости
     tags: order.tags || [],
@@ -159,6 +164,7 @@ router.get('/', [
     updatedAt: order.updated_at,
     workStartedAt: order.work_started_at,
     completedAt: order.completed_at,
+    confirmedAt: order.confirmed_at,
     lastMessage: order.last_message,
     lastMessageAt: order.last_message_at,
     unreadCount: order.unread_count || 0,
@@ -414,6 +420,13 @@ router.get('/:id', [
     : [];
   res.json(createSuccessResponse({
     ...order,
+    // Добавляем camelCase версии полей для совместимости с фронтендом
+    customerId: order.customer_id,
+    selectedManufacturerId: order.selected_manufacturer_id,
+    productionStatus: order.production_status,
+    productionStatusUpdatedAt: order.production_status_updated_at,
+    responseCount: responsesResult.rows.length,
+    response_count: responsesResult.rows.length,
     imageUrls,
     images: imageUrls, // Для обратной совместимости
     tags: order.tags || [],
@@ -424,6 +437,11 @@ router.get('/:id', [
     confirmedAt: order.confirmed_at,
     responses: responsesResult.rows.map(response => ({
       ...response,
+      manufacturerId: response.manufacturer_id,
+      manufacturerName: response.manufacturer_name,
+      manufacturerVerified: response.manufacturer_verified,
+      proposedPrice: response.proposed_price,
+      proposedDeadline: response.proposed_deadline,
       submittedAt: response.submitted_at
     }))
   }, 'Детали заказа'));
@@ -487,6 +505,7 @@ router.put('/:id/select-manufacturer', [
     const selectedResponse = responseResult.rows[0];
 
     // Обновляем заказ
+    // При принятии заказа в работу устанавливаем начальный производственный статус
     const updateResult = await client.query(`
       UPDATE orders 
       SET 
@@ -494,6 +513,8 @@ router.put('/:id/select-manufacturer', [
         selected_manufacturer_name = $2,
         selected_response = $3,
         status = 'in_progress',
+        production_status = 'awaiting_payment',
+        production_status_updated_at = CURRENT_TIMESTAMP,
         work_started_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = $4
@@ -533,9 +554,19 @@ router.put('/:id/select-manufacturer', [
     : [];
   res.json(createSuccessResponse({
     ...result,
+    // Добавляем camelCase версии полей для совместимости с фронтендом
+    productionStatus: result.production_status,
+    productionStatusUpdatedAt: result.production_status_updated_at,
+    customerId: result.customer_id,
+    selectedManufacturerId: result.selected_manufacturer_id,
     imageUrls: orderImageUrls,
     images: orderImageUrls, // Для обратной совместимости
-    tags: result.tags || []
+    tags: result.tags || [],
+    createdAt: result.created_at,
+    updatedAt: result.updated_at,
+    workStartedAt: result.work_started_at,
+    completedAt: result.completed_at,
+    confirmedAt: result.confirmed_at
   }, 'Производитель успешно выбран'));
 }));
 
@@ -676,7 +707,7 @@ router.put('/:id/production-status', manufacturerOnly, [
 
   const result = await query(`
     UPDATE orders 
-    SET production_status = $1, updated_at = CURRENT_TIMESTAMP
+    SET production_status = $1, production_status_updated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
     WHERE id = $2
     RETURNING *
   `, [productionStatus, id]);
@@ -694,9 +725,19 @@ router.put('/:id/production-status', manufacturerOnly, [
     : [];
   res.json(createSuccessResponse({
     ...result.rows[0],
+    // Добавляем camelCase версии полей для совместимости с фронтендом
+    productionStatus: result.rows[0].production_status,
+    productionStatusUpdatedAt: result.rows[0].production_status_updated_at,
+    customerId: result.rows[0].customer_id,
+    selectedManufacturerId: result.rows[0].selected_manufacturer_id,
     imageUrls,
     images: imageUrls, // Для обратной совместимости
-    tags: result.rows[0].tags || []
+    tags: result.rows[0].tags || [],
+    createdAt: result.rows[0].created_at,
+    updatedAt: result.rows[0].updated_at,
+    workStartedAt: result.rows[0].work_started_at,
+    completedAt: result.rows[0].completed_at,
+    confirmedAt: result.rows[0].confirmed_at
   }, 'Производственный статус обновлен'));
 }));
 
@@ -925,8 +966,11 @@ router.put('/:id', [
       updateFields.push(`selected_manufacturer_name = $${++paramCount}`);
       updateValues.push(manufacturerName);
       // Если заказ был открыт и status еще не был добавлен, меняем статус на in_progress
+      // и устанавливаем начальный производственный статус
       if (order.status === 'open' && !statusAdded) {
         updateFields.push(`status = 'in_progress'`);
+        updateFields.push(`production_status = 'awaiting_payment'`);
+        updateFields.push(`production_status_updated_at = CURRENT_TIMESTAMP`);
         updateFields.push(`work_started_at = CURRENT_TIMESTAMP`);
         statusAdded = true;
       }
@@ -1229,6 +1273,7 @@ router.post('/:id/responses/:responseId/accept', customerOnly, [
     const selectedResponse = responseResult.rows[0];
 
     // Обновляем заказ
+    // При принятии заказа в работу устанавливаем начальный производственный статус
     const updateResult = await client.query(`
       UPDATE orders 
       SET 
@@ -1236,6 +1281,8 @@ router.post('/:id/responses/:responseId/accept', customerOnly, [
         selected_manufacturer_name = $2,
         selected_response = $3,
         status = 'in_progress',
+        production_status = 'awaiting_payment',
+        production_status_updated_at = CURRENT_TIMESTAMP,
         work_started_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = $4
@@ -1262,7 +1309,31 @@ router.post('/:id/responses/:responseId/accept', customerOnly, [
     return updateResult.rows[0];
   });
 
-  res.json(createSuccessResponse(result, 'Отклик успешно принят'));
+  // Добавляем camelCase версии полей для совместимости с фронтендом
+  const imageUrls = Array.isArray(result.image_urls) 
+    ? result.image_urls.filter(url => {
+        if (!url) return false;
+        if (typeof url !== 'string') return false;
+        if (typeof url === 'object' && url !== null) return false;
+        const trimmed = url.trim();
+        return trimmed.length > 0 && trimmed !== '{}' && trimmed !== '[]';
+      })
+    : [];
+  res.json(createSuccessResponse({
+    ...result,
+    productionStatus: result.production_status,
+    productionStatusUpdatedAt: result.production_status_updated_at,
+    customerId: result.customer_id,
+    selectedManufacturerId: result.selected_manufacturer_id,
+    imageUrls,
+    images: imageUrls,
+    tags: result.tags || [],
+    createdAt: result.created_at,
+    updatedAt: result.updated_at,
+    workStartedAt: result.work_started_at,
+    completedAt: result.completed_at,
+    confirmedAt: result.confirmed_at
+  }, 'Отклик успешно принят'));
 }));
 
 /**

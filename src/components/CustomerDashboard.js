@@ -354,9 +354,16 @@ const OrdersList = ({ orders, loading, onRefresh, onOpenChat, onEditOrder, onVie
                     {order.selectedResponse.proposedPrice.toLocaleString()} сом
                   </span>
                 )}
-                <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusStyles(order.status)}`}>
-                  {getStatusText(order.status)}
-                </span>
+                {/* Отображаем производственный статус если заказ в работе, иначе обычный статус */}
+                {order.status === 'in_progress' && order.productionStatus ? (
+                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusStyles(order.status)}`}>
+                    {getProductionStatusText(order.productionStatus)}
+                  </span>
+                ) : (
+                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${getStatusStyles(order.status)}`}>
+                    {getStatusText(order.status)}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -410,9 +417,23 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
               ⚡ Срочно
             </span>
           )}
-          <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
-            {getStatusText(order.status)}
-          </span>
+          {/* Отображаем производственный статус если заказ в работе, иначе обычный статус */}
+          {order.status === 'in_progress' && order.productionStatus ? (
+            <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
+              {getProductionStatusText(order.productionStatus)}
+            </span>
+          ) : (
+            /* Отображаем производственный статус если заказ в работе, иначе обычный статус */
+            order.status === 'in_progress' && order.productionStatus ? (
+              <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
+                {getProductionStatusText(order.productionStatus)}
+              </span>
+            ) : (
+              <span className={`px-3 py-1 rounded-full text-sm font-medium ml-auto ${getStatusStyles(order.status)}`}>
+                {getStatusText(order.status)}
+              </span>
+            )
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
@@ -789,9 +810,16 @@ const Messages = ({ orders, loading, onOpenChat }) => {
             <div className="flex-1">
               <div className="flex items-center mb-2">
                 <h4 className="text-lg font-semibold text-gray-900 mr-2">{order.title}</h4>
-                <span className={`text-xs px-2 py-1 rounded-full ${getStatusStyles(order.status)}`}>
-                  {getStatusText(order.status)}
-                </span>
+                {/* Отображаем производственный статус если заказ в работе, иначе обычный статус */}
+                {order.status === 'in_progress' && order.productionStatus ? (
+                  <span className={`text-xs px-2 py-1 rounded-full ${getStatusStyles(order.status)}`}>
+                    {getProductionStatusText(order.productionStatus)}
+                  </span>
+                ) : (
+                  <span className={`text-xs px-2 py-1 rounded-full ${getStatusStyles(order.status)}`}>
+                    {getStatusText(order.status)}
+                  </span>
+                )}
               </div>
               <p className="text-sm text-gray-600 mb-1">👤 Производитель: {order.selectedManufacturerName}</p>
               <p className="text-sm text-gray-500">📅 Создан: {

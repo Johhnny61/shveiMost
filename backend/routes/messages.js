@@ -98,7 +98,15 @@ router.get('/chats', catchAsync(async (req, res) => {
             OR EXISTS (
               SELECT 1 FROM orders o 
               WHERE o.id::text = m.order_id 
-              AND (o.customer_id::text = $1::text OR o.selected_manufacturer_id::text = $1::text)
+              AND (
+                o.customer_id::text = $1::text 
+                OR o.selected_manufacturer_id::text = $1::text
+                OR EXISTS (
+                  SELECT 1 FROM order_responses r 
+                  WHERE r.order_id::text = m.order_id 
+                  AND r.manufacturer_id::text = $1::text
+                )
+              )
             )
           )
           AND m.message IS NOT NULL
@@ -685,7 +693,15 @@ router.get('/unread/count', catchAsync(async (req, res) => {
           AND EXISTS (
             SELECT 1 FROM orders o 
             WHERE o.id::text = m.order_id 
-            AND (o.customer_id::text = $1::text OR o.selected_manufacturer_id::text = $1::text)
+            AND (
+              o.customer_id::text = $1::text 
+              OR o.selected_manufacturer_id::text = $1::text
+              OR EXISTS (
+                SELECT 1 FROM order_responses r 
+                WHERE r.order_id::text = m.order_id 
+                AND r.manufacturer_id::text = $1::text
+              )
+            )
           )
         )
         OR
@@ -745,9 +761,16 @@ const checkChatAccess = async (orderId, userId, userRole) => {
       return true;
     }
 
-    // Производители имеют доступ к открытым заказам и заказам где они выбраны
+    // Производители имеют доступ к открытым заказам, заказам где они выбраны, и заказам где они оставили отклик
     if (userRole === 'manufacturer' || userRole === 'tester_manufacturer') {
-      return order.status === 'open' || order.selected_manufacturer_id === userId;
+      // Проверяем, есть ли отклик от этого производителя
+      const responseResult = await query(
+        'SELECT id FROM order_responses WHERE order_id = $1 AND manufacturer_id = $2',
+        [orderId, userId]
+      );
+      const hasResponse = responseResult.rows.length > 0;
+      
+      return order.status === 'open' || order.selected_manufacturer_id === userId || hasResponse;
     }
 
     return false;

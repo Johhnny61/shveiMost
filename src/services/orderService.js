@@ -170,8 +170,11 @@ export const getManufacturerOrders = async (filters = {}) => {
  */
 export const getOrderById = async (orderId) => {
   try {
+    // Axios interceptor уже возвращает response.data, который содержит { success: true, data: {...}, message: "..." }
     const response = await api.get(`/orders/${orderId}`);
-    return response.data;
+    // response уже содержит { success: true, data: {...}, message: "..." }
+    // Возвращаем data из ответа
+    return response.data || response;
   } catch (error) {
     console.error('❌ Ошибка получения заказа:', error);
     throw new Error(handleApiError(error, 'Не удалось загрузить заказ'));
@@ -271,12 +274,16 @@ export const updateOrderStatus = async (orderId, newStatus) => {
  */
 export const updateProductionStatus = async (orderId, productionStatus) => {
   try {
+    // Axios interceptor уже возвращает response.data, который содержит { success: true, data: {...}, message: "..." }
     const response = await api.put(`/orders/${orderId}/production-status`, {
       productionStatus
     });
     
     console.log('✅ Производственный статус обновлен:', productionStatus);
-    return response.data;
+    console.log('📦 Полный ответ API:', response);
+    // response уже содержит { success: true, data: {...}, message: "..." }
+    // Возвращаем весь response, чтобы компонент мог получить data
+    return response;
   } catch (error) {
     console.error('❌ Ошибка обновления производственного статуса:', error);
     throw error;
