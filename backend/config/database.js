@@ -16,12 +16,22 @@ const { Pool } = pg;
 
 // Настройка подключения к PostgreSQL
 // Railway использует DATABASE_URL, но также поддерживаем DATABASE_PUBLIC_URL для обратной совместимости
-// Для локальной разработки можно использовать локальную базу данных
-const connectionString = process.env.DATABASE_URL || process.env.DATABASE_PUBLIC_URL || 
-  (process.env.NODE_ENV !== 'production' ? 
-    `postgresql://${process.env.DB_USER || 'postgres'}:${process.env.DB_PASSWORD || 'postgres'}@${process.env.DB_HOST || 'localhost'}:${process.env.DB_PORT || 5432}/${process.env.DB_NAME || 'shveimost'}` : 
-    null
-  );
+// Приоритет: явно указанный DATABASE_URL > локальная база по умолчанию
+let connectionString = null;
+
+// Если явно указан DATABASE_URL или DATABASE_PUBLIC_URL - используем его (даже если это Railway)
+const explicitUrl = process.env.DATABASE_URL || process.env.DATABASE_PUBLIC_URL;
+if (explicitUrl) {
+  connectionString = explicitUrl;
+  console.log('✅ Используется база данных из DATABASE_URL');
+} else if (process.env.NODE_ENV !== 'production') {
+  // Только если DATABASE_URL не указан и мы локально - используем локальную базу по умолчанию
+  connectionString = `postgresql://${process.env.DB_USER || 'postgres'}:${process.env.DB_PASSWORD || 'postgres'}@${process.env.DB_HOST || 'localhost'}:${process.env.DB_PORT || 5432}/${process.env.DB_NAME || 'shveimost'}`;
+  console.log('⚠️  DATABASE_URL не указан. Используется локальная база данных по умолчанию.');
+} else {
+  // В production без DATABASE_URL - ошибка
+  connectionString = null;
+}
 
 // Проверка наличия строки подключения
 if (!connectionString) {

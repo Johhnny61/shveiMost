@@ -130,11 +130,19 @@ const ManufacturerDashboard = () => {
     }
   };
 
+  // Вычисляем статистику на основе реальных данных
   const stats = {
-    activeOrders: 2,
-    completedOrders: 23,
-    totalEarned: 125000,
-    rating: 4.7
+    availableOrders: availableOrders.length,
+    myOrders: myOrders.length,
+    activeOrders: myOrders.filter(o => o.status === 'in_progress').length,
+    completedOrders: myOrders.filter(o => o.status === 'completed').length,
+    totalEarned: myOrders
+      .filter(o => o.status === 'completed' && (o.selectedResponse?.proposedPrice || o.selected_response?.proposed_price))
+      .reduce((sum, o) => {
+        const price = o.selectedResponse?.proposedPrice || o.selected_response?.proposed_price || 0;
+        const quantity = o.quantity || 1;
+        return sum + (price * quantity);
+      }, 0)
   };
 
   return (
@@ -228,16 +236,6 @@ const ManufacturerDashboard = () => {
         <div className="flex gap-2 md:gap-4 mb-6 overflow-x-auto pb-2">
           <div className="card flex-shrink-0 min-w-[90px] md:min-w-0 md:flex-1">
             <div className="flex flex-col md:flex-row items-center">
-              <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-3">📋</div>
-              <div className="text-center md:text-left">
-                <p className="text-xs md:text-sm font-medium text-gray-600">Доступно</p>
-                <p className="text-lg md:text-2xl font-bold text-gray-900">{availableOrders.length}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="card flex-shrink-0 min-w-[90px] md:min-w-0 md:flex-1">
-            <div className="flex flex-col md:flex-row items-center">
               <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-3">🔧</div>
               <div className="text-center md:text-left">
                 <p className="text-xs md:text-sm font-medium text-gray-600">Мои</p>
@@ -254,6 +252,16 @@ const ManufacturerDashboard = () => {
                 <p className="text-lg md:text-2xl font-bold text-gray-900">
                   {myOrders.filter(o => o.status === 'completed').length}
                 </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="card flex-shrink-0 min-w-[90px] md:min-w-0 md:flex-1">
+            <div className="flex flex-col md:flex-row items-center">
+              <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-3">💰</div>
+              <div className="text-center md:text-left">
+                <p className="text-xs md:text-sm font-medium text-gray-600">Заработано</p>
+                <p className="text-lg md:text-2xl font-bold text-gray-900">{stats.totalEarned.toLocaleString()} сом</p>
               </div>
             </div>
           </div>

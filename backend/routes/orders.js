@@ -508,23 +508,26 @@ router.put('/:id/select-manufacturer', [
 
     // Обновляем заказ
     // При принятии заказа в работу устанавливаем начальный производственный статус
+    // Обновляем budget заказа на предложенную цену из отклика
     const updateResult = await client.query(`
       UPDATE orders 
       SET 
         selected_manufacturer_id = $1,
         selected_manufacturer_name = $2,
         selected_response = $3,
+        budget = $4,
         status = 'in_progress',
         production_status = 'awaiting_payment',
         production_status_updated_at = CURRENT_TIMESTAMP,
         work_started_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $4
+      WHERE id = $5
       RETURNING *
     `, [
       selectedResponse.manufacturer_id,
       selectedResponse.manufacturer_name,
       JSON.stringify(selectedResponse),
+      selectedResponse.proposed_price,
       id
     ]);
 
@@ -1271,23 +1274,26 @@ router.post('/:id/responses/:responseId/accept', customerOnly, [
 
     // Обновляем заказ
     // При принятии заказа в работу устанавливаем начальный производственный статус
+    // Обновляем budget заказа на предложенную цену из отклика
     const updateResult = await client.query(`
       UPDATE orders 
       SET 
         selected_manufacturer_id = $1,
         selected_manufacturer_name = $2,
         selected_response = $3,
+        budget = $4,
         status = 'in_progress',
         production_status = 'awaiting_payment',
         production_status_updated_at = CURRENT_TIMESTAMP,
         work_started_at = CURRENT_TIMESTAMP,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $4
+      WHERE id = $5
       RETURNING *
     `, [
       selectedResponse.manufacturer_id,
       selectedResponse.manufacturer_name,
       JSON.stringify(selectedResponse),
+      selectedResponse.proposed_price,
       id
     ]);
 
@@ -1416,6 +1422,7 @@ router.post('/:id/confirm-completion', customerOnly, [
 ], catchAsync(async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    console.error('❌ Ошибка валидации при подтверждении заказа:', errors.array());
     return res.status(400).json({
       error: 'Ошибка валидации параметров',
       details: errors.array()
@@ -1423,6 +1430,7 @@ router.post('/:id/confirm-completion', customerOnly, [
   }
 
   const { id } = req.params;
+
 
   const result = await transaction(async (client) => {
     // Проверяем заказ
@@ -1432,18 +1440,28 @@ router.post('/:id/confirm-completion', customerOnly, [
     );
 
     if (orderResult.rows.length === 0) {
+      console.error('❌ Заказ не найден:', id);
       throw new AppError('Заказ не найден', 404);
     }
 
     const order = orderResult.rows[0];
 
+
     if (order.customer_id !== req.user.id) {
+      console.error('❌ Несоответствие заказчика:', {
+        orderCustomerId: order.customer_id,
+        requestUserId: req.user.id
+      });
       throw new AppError('Только заказчик может подтвердить получение', 403);
     }
 
     // Разрешаем подтверждение для статусов "shipped" и "awaiting_confirmation"
     if (order.production_status !== 'shipped' && order.production_status !== 'awaiting_confirmation') {
-      throw new AppError('Заказ не готов к подтверждению', 400);
+      console.error('❌ Неверный статус для подтверждения:', {
+        currentStatus: order.production_status,
+        allowedStatuses: ['shipped', 'awaiting_confirmation']
+      });
+      throw new AppError(`Заказ не готов к подтверждению. Текущий статус: ${order.production_status}`, 400);
     }
 
     // Подтверждаем завершение

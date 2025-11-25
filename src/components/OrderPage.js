@@ -44,7 +44,6 @@ const OrderPage = () => {
     try {
       setLoading(true);
       const orderData = await getOrderById(orderId);
-      console.log('📦 Загруженные данные заказа:', orderData);
       
       if (!orderData) {
         showError('Заказ не найден');
@@ -160,12 +159,14 @@ const OrderPage = () => {
     if (!confirmed) return;
     
     try {
-      await confirmOrderCompletion(order.id, currentUser.id);
+      await confirmOrderCompletion(order.id);
       showSuccess('Заказ успешно завершен!');
       loadOrder();
     } catch (error) {
       console.error('Ошибка подтверждения заказа:', error);
-      showError(error.message || 'Ошибка подтверждения заказа');
+      // После interceptor структура ошибки: { message, status, data }
+      const errorMessage = error?.data?.error || error?.message || 'Ошибка подтверждения заказа';
+      showError(errorMessage);
     }
   };
 

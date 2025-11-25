@@ -297,12 +297,21 @@ export const updateProductionStatus = async (orderId, productionStatus) => {
  */
 export const confirmOrderCompletion = async (orderId) => {
   try {
+    console.log('📤 Отправка запроса на подтверждение заказа:', orderId);
+    // Axios interceptor уже возвращает response.data, поэтому response уже содержит данные
     const response = await api.post(`/orders/${orderId}/confirm-completion`);
     
-    console.log('✅ Заказ подтвержден заказчиком');
-    return response.data;
+    console.log('✅ Заказ подтвержден заказчиком:', response);
+    // response уже содержит { success: true, data: {...}, message: "..." }
+    return response?.data || response;
   } catch (error) {
     console.error('❌ Ошибка подтверждения заказа:', error);
+    console.error('❌ Детали ошибки:', {
+      message: error?.message,
+      status: error?.status,
+      data: error?.data,
+      response: error?.response
+    });
     throw error;
   }
 };

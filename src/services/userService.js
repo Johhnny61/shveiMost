@@ -245,7 +245,8 @@ export const deleteUser = async (userId) => {
 export const getUsersStats = async () => {
   try {
     const response = await api.get('/users/stats');
-    return response.data;
+    // API возвращает данные в формате { success: true, data: {...}, message: "..." }
+    return response.data?.data || response.data;
   } catch (error) {
     console.error('❌ Ошибка получения статистики:', error);
     throw new Error(handleApiError(error, 'Не удалось получить статистику'));
@@ -267,7 +268,9 @@ export const getPaymentRequests = async (status = 'pending', options = {}) => {
     if (options.offset) params.append('offset', options.offset.toString());
 
     const response = await api.get(`/payments/requests?${params.toString()}`);
-    return response.data;
+    // API возвращает данные в формате { success: true, data: { requests: [...], pagination: {...} }, message: "..." }
+    const responseData = response.data?.data || response.data;
+    return responseData.requests || responseData || [];
   } catch (error) {
     console.error('❌ Ошибка получения заявок на оплату:', error);
     throw new Error(handleApiError(error, 'Не удалось загрузить заявки на оплату'));

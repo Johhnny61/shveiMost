@@ -25,6 +25,7 @@ import {
   getOrderById
 } from '../services/orderService';
 import { uploadOrderImages } from '../services/uploadService';
+import { getPlatformSettings, updatePlatformSettings } from '../services/settingsService';
 import ChatModal from './ChatModal';
 
 /**
@@ -65,15 +66,55 @@ const AdminDashboard = () => {
         getAllOrders()
       ]);
 
+      // usersStats может быть объектом с данными или содержать data
+      const statsData = usersStats?.data || usersStats;
+      
+      // paymentRequests может быть массивом или объектом с data
+      // Фильтруем только pending заявки на случай, если вернулись все
+      let paymentRequestsArray = Array.isArray(paymentRequests) 
+        ? paymentRequests 
+        : (paymentRequests?.data?.requests || paymentRequests?.requests || []);
+      
+      // Дополнительная фильтрация по статусу на случай, если API вернул все заявки
+      paymentRequestsArray = paymentRequestsArray.filter(req => {
+        const status = req.status || req.Status;
+        return status === 'pending';
+      });
+
+      // allOrders может быть массивом или объектом с пагинацией
+      let ordersArray = [];
+      if (Array.isArray(allOrders)) {
+        ordersArray = allOrders;
+      } else if (allOrders?.data?.orders) {
+        ordersArray = allOrders.data.orders;
+      } else if (allOrders?.orders) {
+        ordersArray = allOrders.orders;
+      } else if (allOrders?.data && Array.isArray(allOrders.data)) {
+        ordersArray = allOrders.data;
+      }
+      
+      // Убираем дубликаты по ID на случай, если они есть
+      const uniqueOrders = ordersArray.filter((order, index, self) => 
+        index === self.findIndex(o => o.id === order.id)
+      );
+
       setStats({
-        totalUsers: usersStats.totalUsers,
-        pendingVerifications: usersStats.pendingVerifications,
-        pendingPayments: paymentRequests.length,
-        totalOrders: allOrders.length
+        totalUsers: statsData?.total_users || statsData?.totalUsers || 0,
+        pendingVerifications: statsData?.verification_requests?.pending_requests || 
+                             statsData?.pendingVerifications || 
+                             statsData?.pending_requests || 0,
+        pendingPayments: paymentRequestsArray.length,
+        totalOrders: uniqueOrders.length
       });
 
     } catch (error) {
-      console.error('❌ Ошибка загрузки статистики:', error);
+      // Устанавливаем значения по умолчанию при ошибке
+      setStats({
+        totalUsers: 0,
+        pendingVerifications: 0,
+        pendingPayments: 0,
+        totalOrders: 0
+      });
     }
   };
 
@@ -86,7 +127,7 @@ const AdminDashboard = () => {
         // В будущем здесь будет загрузка реальной статистики из API
         // Пока используем заглушки
       } catch (error) {
-        console.error('Ошибка загрузки статистики:', error);
+        // Игнорируем ошибки загрузки статистики
       }
     };
 
@@ -177,41 +218,50 @@ const Overview = ({ stats, setActiveTab }) => {
       const activities = [];
       
       users.forEach(u => {
-        if (u.createdAt?.toDate && u.createdAt.toDate() > oneWeekAgo) {
+        // Обрабатываем дату: может быть Firestore Timestamp (.toDate) или строка из PostgreSQL
+        const createdAt = u.createdAt?.toDate ? u.createdAt.toDate() : (u.createdAt ? new Date(u.createdAt) : null);
+        if (createdAt && createdAt > oneWeekAgo) {
           activities.push({
             id: `user_${u.id}`,
             type: 'registration',
-            user: u.displayName || u.email,
-            time: u.createdAt?.toDate()?.toLocaleDateString('ru-RU')
+            user: u.name || u.displayName || u.email,
+            time: createdAt.toLocaleDateString('ru-RU'),
+            timestamp: createdAt.getTime()
           });
         }
       });
 
       orders.forEach(o => {
-        if (o.createdAt?.toDate && o.createdAt.toDate() > oneWeekAgo) {
+        // Обрабатываем дату: может быть Firestore Timestamp (.toDate) или строка из PostgreSQL
+        const createdAt = o.createdAt?.toDate ? o.createdAt.toDate() : (o.createdAt ? new Date(o.createdAt) : null);
+        if (createdAt && createdAt > oneWeekAgo) {
           activities.push({
             id: `order_${o.id}`,
             type: 'order',
-            user: o.customerName,
-            time: o.createdAt?.toDate()?.toLocaleDateString('ru-RU')
+            user: o.customerName || o.customer_name,
+            time: createdAt.toLocaleDateString('ru-RU'),
+            timestamp: createdAt.getTime()
           });
         }
       });
 
       verifications.forEach(v => {
-        if (v.createdAt?.toDate && v.createdAt.toDate() > oneWeekAgo) {
+        // Обрабатываем дату: может быть Firestore Timestamp (.toDate) или строка из PostgreSQL
+        const createdAt = v.createdAt?.toDate ? v.createdAt.toDate() : (v.createdAt ? new Date(v.createdAt) : null);
+        if (createdAt && createdAt > oneWeekAgo) {
           activities.push({
             id: `ver_${v.id}`,
             type: 'verification',
-            user: v.manufacturerName,
-            time: v.createdAt?.toDate()?.toLocaleDateString('ru-RU')
+            user: v.manufacturerName || v.manufacturer_name,
+            time: createdAt.toLocaleDateString('ru-RU'),
+            timestamp: createdAt.getTime()
           });
         }
       });
 
-      setRecentActivity(activities.sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 15));
+      // Сортируем по timestamp (в миллисекундах) для правильной сортировки
+      setRecentActivity(activities.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).slice(0, 15));
     } catch (error) {
-      console.error('Ошибка загрузки активности:', error);
       setRecentActivity([]);
     } finally {
       setLoadingActivity(false);
@@ -372,7 +422,7 @@ const UsersManagement = () => {
       const usersList = await getAllUsers(filter);
       setUsers(usersList);
     } catch (error) {
-      console.error('❌ Ошибка загрузки пользователей:', error);
+      // Игнорируем ошибки загрузки пользователей
     } finally {
       setLoading(false);
     }
@@ -411,11 +461,9 @@ const UsersManagement = () => {
 
     try {
       // TODO: Удалить пользователя из API
-      console.log('Удаление пользователя', userId);
       alert(`✅ Пользователь "${userName}" удален`);
       loadUsers(); // Обновляем список
     } catch (error) {
-      console.error('Ошибка удаления пользователя:', error);
       alert('❌ Ошибка удаления пользователя');
     }
   };
@@ -463,8 +511,6 @@ const UsersManagement = () => {
       // Верификация всегда отправляется как boolean
       userDataToUpdate.verified = updatedUser.verified === true;
 
-      console.log('📤 Отправка данных для обновления пользователя:', userDataToUpdate);
-
       // Обновляем данные пользователя
       await updateUser(userId, userDataToUpdate);
 
@@ -478,7 +524,6 @@ const UsersManagement = () => {
       setEditingUser(null);
       await loadUsers(); // Перезагружаем список пользователей
     } catch (error) {
-      console.error('Ошибка сохранения пользователя:', error);
       // Показываем более детальное сообщение об ошибке
       const errorMessage = error.message || 'Неизвестная ошибка';
       if (error.response?.data?.details) {
@@ -791,7 +836,6 @@ const VerificationQueue = () => {
       // Если это уже объект, возвращаем как есть
       return documents;
     } catch (error) {
-      console.error('Ошибка парсинга документов:', error);
       return {};
     }
   };
@@ -810,7 +854,6 @@ const VerificationQueue = () => {
       }));
       setVerifications(parsedRequests);
     } catch (error) {
-      console.error('❌ Ошибка загрузки заявок:', error);
     } finally {
       setLoading(false);
     }
@@ -1203,7 +1246,6 @@ const SubscriptionsManagement = () => {
       setPaymentRequests(requests);
     } catch (error) {
       setError('Не удалось загрузить заявки на оплату');
-      console.error(error);
     } finally {
       setLoading(false);
     }
@@ -1466,7 +1508,6 @@ const AdminMessages = () => {
       const usersList = await getAllUsers('all');
       setUsers(usersList.filter(u => u.id !== currentUser?.id));
     } catch (error) {
-      console.error('❌ Ошибка загрузки пользователей:', error);
     } finally {
       setLoading(false);
     }
@@ -1665,7 +1706,6 @@ const OrderManagementModal = ({ order, mode, onClose, onSave, onDelete }) => {
       setCustomers(customersList);
       setManufacturers(manufacturersList);
     } catch (error) {
-      console.error('❌ Ошибка загрузки пользователей:', error);
     } finally {
       setLoadingUsers(false);
     }
@@ -1851,7 +1891,6 @@ const OrderManagementModal = ({ order, mode, onClose, onSave, onDelete }) => {
       onSave();
     } catch (err) {
       setError(err.message || 'Ошибка сохранения заказа');
-      console.error('❌ Ошибка сохранения заказа:', err);
     } finally {
       setLoading(false);
     }
@@ -1872,7 +1911,6 @@ const OrderManagementModal = ({ order, mode, onClose, onSave, onDelete }) => {
       onDelete();
     } catch (err) {
       setError(err.message || 'Ошибка удаления заказа');
-      console.error('❌ Ошибка удаления заказа:', err);
     } finally {
       setIsDeleting(false);
     }
@@ -1889,7 +1927,6 @@ const OrderManagementModal = ({ order, mode, onClose, onSave, onDelete }) => {
       onSave();
     } catch (err) {
       setError(err.message || 'Ошибка изменения статуса');
-      console.error('❌ Ошибка изменения статуса:', err);
     } finally {
       setLoading(false);
     }
@@ -2572,7 +2609,6 @@ const OrdersManagement = () => {
       const ordersList = await getAllOrders({ status: filterStatus });
       setOrders(ordersList);
     } catch (error) {
-      console.error('❌ Ошибка загрузки заказов:', error);
     } finally {
       setLoading(false);
     }
@@ -2587,7 +2623,6 @@ const OrdersManagement = () => {
       const fullOrder = await getOrderById(order.id);
       setOrderModal({ isOpen: true, order: fullOrder, mode: 'view' });
     } catch (error) {
-      console.error('❌ Ошибка загрузки заказа:', error);
       setOrderModal({ isOpen: true, order, mode: 'view' });
     }
   };
@@ -2712,7 +2747,7 @@ const PlatformSettings = () => {
     monthlySubscriptionPrice: 2000,
     quarterlySubscriptionPrice: 5500,
     maxFileSize: 10,
-    allowedFileTypes: 'jpg,jpeg,png,pdf,doc,docx',
+    allowedFileTypes: ['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx'],
     verificationRequired: true,
     autoApproveCustomers: true,
     platformCommission: 5,
@@ -2723,13 +2758,101 @@ const PlatformSettings = () => {
   });
 
   const [loading, setLoading] = useState(false);
+  const [loadingSettings, setLoadingSettings] = useState(true);
   const [message, setMessage] = useState('');
+
+  // Доступные типы файлов для выбора
+  const availableFileTypes = [
+    { value: 'jpg', label: 'JPG' },
+    { value: 'jpeg', label: 'JPEG' },
+    { value: 'png', label: 'PNG' },
+    { value: 'gif', label: 'GIF' },
+    { value: 'webp', label: 'WEBP' },
+    { value: 'pdf', label: 'PDF' },
+    { value: 'doc', label: 'DOC' },
+    { value: 'docx', label: 'DOCX' },
+    { value: 'xls', label: 'XLS' },
+    { value: 'xlsx', label: 'XLSX' },
+    { value: 'txt', label: 'TXT' },
+    { value: 'zip', label: 'ZIP' },
+    { value: 'rar', label: 'RAR' }
+  ];
+
+  /**
+   * Загружает настройки при монтировании компонента
+   */
+  useEffect(() => {
+    loadSettings();
+  }, []);
+
+  /**
+   * Загружает настройки из API
+   */
+  const loadSettings = async () => {
+    try {
+      setLoadingSettings(true);
+      const loadedSettings = await getPlatformSettings();
+      
+      // Преобразуем allowedFileTypes в массив, если это строка
+      if (loadedSettings.allowedFileTypes) {
+        if (typeof loadedSettings.allowedFileTypes === 'string') {
+          loadedSettings.allowedFileTypes = loadedSettings.allowedFileTypes.split(',').map(t => t.trim());
+        }
+      } else {
+        loadedSettings.allowedFileTypes = ['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx'];
+      }
+      
+      setSettings(loadedSettings);
+    } catch (error) {
+      setMessage('⚠️ Не удалось загрузить настройки, используются значения по умолчанию');
+    } finally {
+      setLoadingSettings(false);
+    }
+  };
 
   /**
    * Обработчик изменения настроек
    */
   const handleChange = (field, value) => {
     setSettings(prev => ({ ...prev, [field]: value }));
+  };
+
+  /**
+   * Обработчик изменения числовых полей
+   */
+  const handleNumberChange = (field, value) => {
+    // Если поле пустое, сохраняем пустую строку (для отображения)
+    // При сохранении будет валидация
+    if (value === '' || value === null || value === undefined) {
+      setSettings(prev => ({ ...prev, [field]: '' }));
+    } else {
+      // Для platformCommission используем parseFloat, для остальных - parseInt
+      const numValue = field === 'platformCommission' 
+        ? parseFloat(value) 
+        : parseInt(value, 10);
+      if (!isNaN(numValue)) {
+        setSettings(prev => ({ ...prev, [field]: numValue }));
+      }
+    }
+  };
+
+  /**
+   * Обработчик изменения разрешенных типов файлов
+   */
+  const handleFileTypeChange = (fileType, checked) => {
+    setSettings(prev => {
+      const currentTypes = prev.allowedFileTypes || [];
+      if (checked) {
+        // Добавляем тип, если его еще нет
+        if (!currentTypes.includes(fileType)) {
+          return { ...prev, allowedFileTypes: [...currentTypes, fileType] };
+        }
+      } else {
+        // Удаляем тип
+        return { ...prev, allowedFileTypes: currentTypes.filter(t => t !== fileType) };
+      }
+      return prev;
+    });
   };
 
   /**
@@ -2740,11 +2863,135 @@ const PlatformSettings = () => {
     setMessage('');
     
     try {
-      // TODO: Сохранить настройки через API
-      await new Promise(resolve => setTimeout(resolve, 1000)); // Имитация сохранения
+      // Валидация: проверяем, что все числовые поля заполнены
+      const numericFields = [
+        'monthlySubscriptionPrice',
+        'quarterlySubscriptionPrice',
+        'maxFileSize',
+        'platformCommission',
+        'minOrderAmount',
+        'maxOrderAmount'
+      ];
+      
+      const invalidFields = [];
+      const settingsToSave = { ...settings };
+      
+      for (const field of numericFields) {
+        const value = settingsToSave[field];
+        if (value === '' || value === null || value === undefined || isNaN(value)) {
+          invalidFields.push(field);
+        } else {
+          // Убеждаемся, что значение - число
+          // Для platformCommission используем parseFloat, для остальных - parseInt
+          const numValue = field === 'platformCommission' 
+            ? parseFloat(value) 
+            : parseInt(value, 10);
+          
+          if (isNaN(numValue)) {
+            invalidFields.push(field);
+          } else {
+            settingsToSave[field] = numValue;
+          }
+        }
+      }
+      
+      if (invalidFields.length > 0) {
+        setMessage('❌ Пожалуйста, заполните все обязательные поля');
+        setLoading(false);
+        return;
+      }
+      
+      // Удаляем пустые строки, null и undefined значения перед отправкой
+      Object.keys(settingsToSave).forEach(key => {
+        const value = settingsToSave[key];
+        if (value === '' || value === null || value === undefined || (typeof value === 'number' && isNaN(value))) {
+          delete settingsToSave[key];
+        }
+      });
+      
+      // Убеждаемся, что allowedFileTypes - это массив
+      if (settingsToSave.allowedFileTypes && !Array.isArray(settingsToSave.allowedFileTypes)) {
+        if (typeof settingsToSave.allowedFileTypes === 'string') {
+          settingsToSave.allowedFileTypes = settingsToSave.allowedFileTypes.split(',').map(t => t.trim()).filter(t => t);
+        } else {
+          delete settingsToSave.allowedFileTypes;
+        }
+      }
+      
+      await updatePlatformSettings(settingsToSave);
       setMessage('✅ Настройки успешно сохранены');
     } catch (error) {
-      setMessage('❌ Ошибка сохранения настроек: ' + error.message);
+      // Маппинг полей на понятные названия для пользователя
+      const fieldNames = {
+        'monthlySubscriptionPrice': 'Месячная подписка',
+        'quarterlySubscriptionPrice': 'Квартальная подписка',
+        'maxFileSize': 'Максимальный размер файла',
+        'allowedFileTypes': 'Разрешенные типы файлов',
+        'verificationRequired': 'Требование верификации',
+        'autoApproveCustomers': 'Автоматическое одобрение заказчиков',
+        'platformCommission': 'Комиссия платформы',
+        'minOrderAmount': 'Минимальная сумма заказа',
+        'maxOrderAmount': 'Максимальная сумма заказа',
+        'supportEmail': 'Email поддержки',
+        'supportPhone': 'Телефон поддержки'
+      };
+      
+      // Маппинг сообщений об ошибках на понятные тексты
+      const errorMessages = {
+        'Месячная подписка должна быть положительным числом': 'Месячная подписка должна быть положительным числом',
+        'Квартальная подписка должна быть положительным числом': 'Квартальная подписка должна быть положительным числом',
+        'Максимальный размер файла должен быть от 1 до 100 МБ': 'Максимальный размер файла должен быть от 1 до 100 МБ',
+        'Разрешенные типы файлов должны быть массивом': 'Разрешенные типы файлов должны быть массивом',
+        'Комиссия платформы должна быть от 0 до 100%': 'Комиссия платформы должна быть от 0 до 100%',
+        'Минимальная сумма заказа должна быть положительным числом': 'Минимальная сумма заказа должна быть положительным числом',
+        'Максимальная сумма заказа должна быть положительным числом': 'Максимальная сумма заказа должна быть положительным числом',
+        'Некорректный email поддержки': 'Email поддержки имеет неверный формат',
+        'Некорректный номер телефона поддержки': 'Телефон поддержки имеет неверный формат. Используйте формат: +996XXXXXXXXX'
+      };
+      
+      // Извлекаем детали ошибки валидации
+      let errorMessage = 'Не удалось сохранить настройки';
+      if (error?.data?.details && Array.isArray(error.data.details)) {
+        const details = error.data.details.map(d => {
+          const field = d.param || d.path || d.field || '';
+          const fieldName = fieldNames[field] || field;
+          let msg = d.msg || d.message || 'Ошибка валидации';
+          
+          // Ищем понятное сообщение в маппинге
+          let userFriendlyMsg = errorMessages[msg];
+          
+          // Если не найдено, пытаемся найти по части сообщения
+          if (!userFriendlyMsg) {
+            for (const [key, value] of Object.entries(errorMessages)) {
+              if (msg.includes(key) || key.includes(msg)) {
+                userFriendlyMsg = value;
+                break;
+              }
+            }
+          }
+          
+          // Если все еще не найдено, используем оригинальное сообщение, но упрощаем его
+          if (!userFriendlyMsg) {
+            // Убираем технические детали из сообщения
+            userFriendlyMsg = msg
+              .replace(/must be an? /g, 'должно быть ')
+              .replace(/must be /g, 'должно быть ')
+              .replace(/must match/g, 'имеет неверный формат')
+              .replace(/must be a float number/g, 'должно быть числом')
+              .replace(/must be an integer number/g, 'должно быть целым числом')
+              .replace(/must be an email/g, 'имеет неверный формат');
+          }
+          
+          return `${fieldName} ${userFriendlyMsg}`;
+        }).join('. ');
+        errorMessage = details;
+      } else if (error?.data?.error) {
+        errorMessage = error.data.error;
+      } else if (error?.message) {
+        errorMessage = error.message;
+      }
+      
+      setMessage('❌ ' + errorMessage);
     } finally {
       setLoading(false);
     }
@@ -2753,13 +3000,13 @@ const PlatformSettings = () => {
   /**
    * Сброс настроек к значениям по умолчанию
    */
-  const handleReset = () => {
+  const handleReset = async () => {
     if (window.confirm('Сбросить все настройки к значениям по умолчанию?')) {
-      setSettings({
+      const defaultSettings = {
         monthlySubscriptionPrice: 2000,
         quarterlySubscriptionPrice: 5500,
         maxFileSize: 10,
-        allowedFileTypes: 'jpg,jpeg,png,pdf,doc,docx',
+        allowedFileTypes: ['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx'],
         verificationRequired: true,
         autoApproveCustomers: true,
         platformCommission: 5,
@@ -2767,8 +3014,18 @@ const PlatformSettings = () => {
         maxOrderAmount: 1000000,
         supportEmail: 'support@shveimost.kg',
         supportPhone: '+996 700 123 456'
-      });
+      };
+      
+      try {
+        setLoading(true);
+        await updatePlatformSettings(defaultSettings);
+        setSettings(defaultSettings);
       setMessage('🔄 Настройки сброшены к значениям по умолчанию');
+      } catch (error) {
+        setMessage('❌ Ошибка сброса настроек: ' + error.message);
+      } finally {
+        setLoading(false);
+      }
     }
   };
 
@@ -2815,8 +3072,8 @@ const PlatformSettings = () => {
               </label>
               <input
                 type="number"
-                value={settings.monthlySubscriptionPrice}
-                onChange={(e) => handleChange('monthlySubscriptionPrice', parseInt(e.target.value))}
+                value={settings.monthlySubscriptionPrice || ''}
+                onChange={(e) => handleNumberChange('monthlySubscriptionPrice', e.target.value)}
                 className="input-field"
                 min="100"
                 max="10000"
@@ -2828,8 +3085,8 @@ const PlatformSettings = () => {
               </label>
               <input
                 type="number"
-                value={settings.quarterlySubscriptionPrice}
-                onChange={(e) => handleChange('quarterlySubscriptionPrice', parseInt(e.target.value))}
+                value={settings.quarterlySubscriptionPrice || ''}
+                onChange={(e) => handleNumberChange('quarterlySubscriptionPrice', e.target.value)}
                 className="input-field"
                 min="300"
                 max="30000"
@@ -2848,8 +3105,8 @@ const PlatformSettings = () => {
               </label>
               <input
                 type="number"
-                value={settings.minOrderAmount}
-                onChange={(e) => handleChange('minOrderAmount', parseInt(e.target.value))}
+                value={settings.minOrderAmount || ''}
+                onChange={(e) => handleNumberChange('minOrderAmount', e.target.value)}
                 className="input-field"
                 min="1"
               />
@@ -2860,8 +3117,8 @@ const PlatformSettings = () => {
               </label>
               <input
                 type="number"
-                value={settings.maxOrderAmount}
-                onChange={(e) => handleChange('maxOrderAmount', parseInt(e.target.value))}
+                value={settings.maxOrderAmount || ''}
+                onChange={(e) => handleNumberChange('maxOrderAmount', e.target.value)}
                 className="input-field"
                 min="1000"
               />
@@ -2872,8 +3129,8 @@ const PlatformSettings = () => {
               </label>
               <input
                 type="number"
-                value={settings.platformCommission}
-                onChange={(e) => handleChange('platformCommission', parseInt(e.target.value))}
+                value={settings.platformCommission || ''}
+                onChange={(e) => handleNumberChange('platformCommission', e.target.value)}
                 className="input-field"
                 min="0"
                 max="20"
@@ -2893,8 +3150,8 @@ const PlatformSettings = () => {
               </label>
               <input
                 type="number"
-                value={settings.maxFileSize}
-                onChange={(e) => handleChange('maxFileSize', parseInt(e.target.value))}
+                value={settings.maxFileSize || ''}
+                onChange={(e) => handleNumberChange('maxFileSize', e.target.value)}
                 className="input-field"
                 min="1"
                 max="50"
@@ -2904,14 +3161,22 @@ const PlatformSettings = () => {
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Разрешенные типы файлов
               </label>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-2 max-h-48 overflow-y-auto border border-gray-300 rounded-lg p-3">
+                {availableFileTypes.map((type) => (
+                  <label key={type.value} className="flex items-center space-x-2 cursor-pointer hover:bg-gray-50 p-2 rounded">
               <input
-                type="text"
-                value={settings.allowedFileTypes}
-                onChange={(e) => handleChange('allowedFileTypes', e.target.value)}
-                className="input-field"
-                placeholder="jpg,png,pdf,doc"
-              />
-              <p className="text-xs text-gray-500 mt-1">Разделяйте типы файлов запятыми</p>
+                      type="checkbox"
+                      checked={settings.allowedFileTypes?.includes(type.value) || false}
+                      onChange={(e) => handleFileTypeChange(type.value, e.target.checked)}
+                      className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="text-sm text-gray-700">{type.label}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs text-gray-500 mt-2">
+                Выберите разрешенные типы файлов для загрузки
+              </p>
             </div>
           </div>
         </div>
@@ -3294,7 +3559,6 @@ const UserDetailsModal = ({ user, onClose, onEdit, onRoleChange, onDelete, onCha
       await onRoleChange(user.id, newRole);
       onClose();
     } catch (error) {
-      console.error('Ошибка изменения роли:', error);
     }
   };
 
@@ -3486,7 +3750,6 @@ const SubscriptionManagementModal = ({ user, onClose, onUpdate }) => {
       setSubscriptionDays(0);
       onUpdate();
     } catch (error) {
-      console.error('Ошибка обновления подписки:', error);
       alert('❌ Ошибка обновления подписки: ' + error.message);
     } finally {
       setUpdatingSubscription(false);
@@ -3510,7 +3773,6 @@ const SubscriptionManagementModal = ({ user, onClose, onUpdate }) => {
       alert('✅ Подписка удалена');
       onUpdate();
     } catch (error) {
-      console.error('Ошибка удаления подписки:', error);
       alert('❌ Ошибка удаления подписки: ' + error.message);
     } finally {
       setRemovingSubscription(false);
@@ -3658,7 +3920,6 @@ const UserFullDetailsModal = ({ user, onClose }) => {
               documents = userVerification.documents || {};
             }
           } catch (e) {
-            console.error('Ошибка парсинга документов:', e);
           }
 
           setVerificationData({
@@ -3667,7 +3928,6 @@ const UserFullDetailsModal = ({ user, onClose }) => {
           });
         }
       } catch (error) {
-        console.error('Ошибка загрузки данных верификации:', error);
       } finally {
         setLoading(false);
       }

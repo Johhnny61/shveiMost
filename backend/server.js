@@ -34,6 +34,7 @@ import messagesRoutes from './routes/messages.js';
 import verificationsRoutes from './routes/verifications.js';
 import paymentsRoutes from './routes/payments.js';
 import uploadsRoutes from './routes/uploads.js';
+import settingsRoutes from './routes/settings.js';
 
 // Настройка переменных окружения
 dotenv.config();
@@ -133,6 +134,7 @@ app.use('/api/messages', authMiddleware, messagesRoutes);
 app.use('/api/verifications', authMiddleware, verificationsRoutes);
 app.use('/api/payments', authMiddleware, paymentsRoutes);
 app.use('/api/uploads', authMiddleware, uploadsRoutes);
+app.use('/api/settings', authMiddleware, settingsRoutes);
 
 // Обработка несуществующих маршрутов
 app.all('*', (req, res) => {

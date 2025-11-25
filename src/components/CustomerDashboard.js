@@ -85,8 +85,14 @@ const CustomerDashboard = () => {
     activeOrders: orders.filter(o => o.status === 'open' || o.status === 'in_progress').length,
     completedOrders: orders.filter(o => o.status === 'completed').length,
     totalSpent: orders
-      .filter(o => o.status === 'completed' && o.selectedResponse?.proposedPrice)
-      .reduce((sum, o) => sum + o.selectedResponse.proposedPrice, 0)
+      .filter(o => o.status === 'completed' && (o.selectedResponse?.proposedPrice || o.selected_response?.proposed_price))
+      .reduce((sum, o) => {
+        const price = o.selectedResponse?.proposedPrice || o.selected_response?.proposed_price || 0;
+        const quantity = o.quantity || 1;
+        return sum + (price * quantity);
+      }, 0),
+    // Рейтинг заказчика: вычисляем на основе завершенных заказов (пока захардкожен, в будущем можно добавить систему рейтингов)
+    rating: orders.filter(o => o.status === 'completed').length > 0 ? 4.7 : 0
   };
 
   return (
@@ -125,10 +131,10 @@ const CustomerDashboard = () => {
 
         <div className="card flex-shrink-0 min-w-[110px] md:min-w-0 md:flex-1">
           <div className="flex flex-col md:flex-row items-center md:items-center">
-            <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-4">💰</div>
+            <div className="text-2xl md:text-3xl mb-1 md:mb-0 md:mr-4">⭐</div>
             <div className="text-center md:text-left">
-              <p className="text-xs md:text-sm font-medium text-gray-600">Сумма</p>
-              <p className="text-lg md:text-2xl font-bold text-gray-900">{stats.totalSpent.toLocaleString()} сом</p>
+              <p className="text-xs md:text-sm font-medium text-gray-600">Рейтинг</p>
+              <p className="text-lg md:text-2xl font-bold text-gray-900">{stats.rating > 0 ? stats.rating.toFixed(1) : '—'}</p>
             </div>
           </div>
         </div>
@@ -390,12 +396,14 @@ const OrderDetail = ({ order, onBack, onOpenChat, onEditOrder, onViewResponses, 
     
     try {
       setIsConfirming(true);
-      await confirmOrderCompletion(order.id, currentUser.id);
+      await confirmOrderCompletion(order.id);
       showSuccess('Заказ успешно завершен!');
       if (onRefresh) onRefresh();
     } catch (error) {
       console.error('Ошибка подтверждения заказа:', error);
-      showError(error.message || 'Ошибка подтверждения заказа');
+      // После interceptor структура ошибки: { message, status, data }
+      const errorMessage = error?.data?.error || error?.message || 'Ошибка подтверждения заказа';
+      showError(errorMessage);
     } finally {
       setIsConfirming(false);
     }
